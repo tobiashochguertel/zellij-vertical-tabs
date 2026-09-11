@@ -9,9 +9,13 @@ license = "MIT"
 members = ["activity"]
 
 [dependencies]
-# Using git dependency for zellij-tile to get unbold_all() method
-# which is only available in main branch (not yet released to crates.io)
-# This allows us to render non-bold text for a cleaner tmux-like appearance
-zellij-tile = { git = "https://github.com/zellij-org/zellij", branch = "main" }
+# Using a git dependency for zellij-tile to get unbold_all() method,
+# which is only available post-release (not yet released to crates.io).
+# This allows us to render non-bold text for a cleaner tmux-like appearance.
+# Pinned to the v0.45.1 tag (not `branch = "main"`) so the plugin's
+# protobuf schema matches the installed zellij binary's wire protocol —
+# tracking main drifted behind an installed release and broke decoding
+# of some Mouse events (see plugin crash on scroll past the tab list).
+zellij-tile = { git = "https://github.com/zellij-org/zellij", rev = "efd8fd5a89a20c07a111d248ad7fce53848d2c18" }
 unicode-width = "0.2"
 activity = { path = "activity" }
