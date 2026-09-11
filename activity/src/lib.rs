@@ -43,6 +43,7 @@ struct RawTodo {
 struct RawState {
     zsession: Option<String>,
     name: Option<String>,
+    pane_id: Option<u32>,
     subagents: Option<std::collections::BTreeMap<String, RawSub>>,
     todos: Option<Vec<RawTodo>>,
 }
@@ -64,10 +65,11 @@ fn checkbox(s: TodoStatus) -> &'static str {
     }
 }
 
-pub fn parse_activity(payload: &str) -> Option<(String, String, Activity)> {
+pub fn parse_activity(payload: &str) -> Option<(String, String, Option<u32>, Activity)> {
     let raw: RawState = serde_json::from_str(payload).ok()?;
     let name = raw.name?;
     let zsession = raw.zsession.unwrap_or_default();
+    let pane_id = raw.pane_id;
     let subagents = raw
         .subagents
         .unwrap_or_default()
@@ -87,7 +89,7 @@ pub fn parse_activity(payload: &str) -> Option<(String, String, Activity)> {
             text: t.text.unwrap_or_default(),
         })
         .collect();
-    Some((zsession, name, Activity { subagents, todos }))
+    Some((zsession, name, pane_id, Activity { subagents, todos }))
 }
 
 fn truncate(s: &str, cols: usize) -> String {
@@ -135,13 +137,21 @@ mod tests {
     #[test]
     fn parses_subagents_with_title() {
         let payload = r#"{"zsession":"sessA","name":"login-fix","subagents":{"a1":{"icon":"⌕","glyph":"◉","title":"explore auth","last_seen":1}},"todos":[]}"#;
-        let (zsession, name, act) = parse_activity(payload).unwrap();
+        let (zsession, name, pane_id, act) = parse_activity(payload).unwrap();
         assert_eq!(zsession, "sessA");
         assert_eq!(name, "login-fix");
+        assert_eq!(pane_id, None);
         assert_eq!(act.subagents.len(), 1);
         assert_eq!(act.subagents[0].icon, "⌕");
         assert_eq!(act.subagents[0].glyph, "◉");
         assert_eq!(act.subagents[0].title, "explore auth");
+    }
+
+    #[test]
+    fn parses_pane_id_when_present() {
+        let payload = r#"{"zsession":"sessA","name":"login-fix","pane_id":7,"subagents":{},"todos":[]}"#;
+        let (_, _, pane_id, _) = parse_activity(payload).unwrap();
+        assert_eq!(pane_id, Some(7));
     }
 
     #[test]

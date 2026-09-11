@@ -633,12 +633,13 @@ impl ZellijPlugin for State {
             }
             "activity" => {
                 if let Some(payload) = pipe_message.payload.as_deref()
-                    && let Some((zsession, name, act)) = activity::parse_activity(payload)
+                    && let Some((zsession, name, pane_id, act)) = activity::parse_activity(payload)
                 {
-                    self.activity.insert(
-                        format!("{}\u{1}{}", zsession, norm_session_name(&name)),
-                        act,
-                    );
+                    let key = match pane_id {
+                        Some(pid) => activity_key_by_pane_id(&zsession, pid),
+                        None => activity_key_by_name(&zsession, &name),
+                    };
+                    self.activity.insert(key, act);
                     return true;
                 }
                 false
@@ -673,6 +674,34 @@ impl State {
             }
         }
         None
+    }
+
+    /// The focused non-plugin pane's unique id for a tab, if any. Unlike the
+    /// pane title (which multiple panes running the same command can share),
+    /// this is guaranteed unique within the session, so it's the preferred
+    /// way to match an activity payload to the tab it belongs to.
+    fn get_focused_pane_id(&self, tab_position: usize) -> Option<u32> {
+        self.pane_manifest
+            .panes
+            .get(&tab_position)?
+            .iter()
+            .find(|pane| pane.is_focused && !pane.is_plugin)
+            .map(|pane| pane.id)
+    }
+
+    /// The activity map key(s) that could apply to a tab: a pane-id-based key
+    /// (preferred, when the focused pane is known) and a title/name-based key
+    /// (fallback, for producers that don't send a pane id).
+    fn activity_keys_for_tab(&self, tab: &TabInfo) -> (Option<String>, String) {
+        let pid_key = self
+            .get_focused_pane_id(tab.position)
+            .map(|pid| activity_key_by_pane_id(&self.own_session, pid));
+        let pane = self
+            .get_focused_pane_title(tab.position)
+            .map(|t| norm_session_name(&t))
+            .unwrap_or_else(|| norm_session_name(&tab.name));
+        let name_key = format!("{}\u{1}{}", self.own_session, pane);
+        (pid_key, name_key)
     }
 
     fn expand_overflow_format(&self, format: &str, count: usize) -> String {
@@ -845,21 +874,18 @@ impl State {
     }
 
     /// Drop activity entries that no longer match any current tab's focused
-    /// pane title (or tab name). Without this, self.activity grows without
-    /// bound over a long session as commands come and go.
+    /// pane (by id, or by title/tab-name for older producers). Without this,
+    /// self.activity grows without bound over a long session as commands
+    /// come and go.
     fn prune_stale_activity(&mut self) {
-        let own_session = self.own_session.clone();
-        let live_keys: std::collections::HashSet<String> = self
-            .tabs
-            .iter()
-            .map(|tab| {
-                let pane = self
-                    .get_focused_pane_title(tab.position)
-                    .map(|t| norm_session_name(&t))
-                    .unwrap_or_else(|| norm_session_name(&tab.name));
-                format!("{}\u{1}{}", own_session, pane)
-            })
-            .collect();
+        let mut live_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for tab in &self.tabs {
+            let (pid_key, name_key) = self.activity_keys_for_tab(tab);
+            if let Some(pid_key) = pid_key {
+                live_keys.insert(pid_key);
+            }
+            live_keys.insert(name_key);
+        }
         self.activity.retain(|k, _| live_keys.contains(k));
     }
 
@@ -906,12 +932,12 @@ impl State {
                 let styled = self.expand_tmux_format(format, &tab, i + self.style.start_index);
                 lines.push(self.build_line(&styled, cols, is_active));
 
-                let pane = self
-                    .get_focused_pane_title(tab.position)
-                    .map(|t| norm_session_name(&t))
-                    .unwrap_or_else(|| norm_session_name(&tab.name));
-                let key = format!("{}\u{1}{}", self.own_session, pane);
-                if let Some(act) = self.activity.get(&key) {
+                let (pid_key, name_key) = self.activity_keys_for_tab(&tab);
+                let act = pid_key
+                    .as_ref()
+                    .and_then(|k| self.activity.get(k))
+                    .or_else(|| self.activity.get(&name_key));
+                if let Some(act) = act {
                     for arow in activity::render_activity(act, cols) {
                         if lines.len() >= rows {
                             break;
@@ -1045,6 +1071,18 @@ fn norm_session_name(s: &str) -> String {
             .to_string();
     }
     t.to_string()
+}
+
+/// Activity map key for a payload identified by pane id. Preferred over
+/// `activity_key_by_name` because pane ids are unique within a session,
+/// whereas pane titles can collide when multiple panes run the same command.
+fn activity_key_by_pane_id(zsession: &str, pane_id: u32) -> String {
+    format!("{}\u{1}pid:{}", zsession, pane_id)
+}
+
+/// Activity map key for a payload identified by name (title/tab-name match).
+fn activity_key_by_name(zsession: &str, name: &str) -> String {
+    format!("{}\u{1}{}", zsession, norm_session_name(name))
 }
 
 fn truncate_string(s: &str, max_width: usize) -> String {
