@@ -844,7 +844,28 @@ impl State {
         line
     }
 
+    /// Drop activity entries that no longer match any current tab's focused
+    /// pane title (or tab name). Without this, self.activity grows without
+    /// bound over a long session as commands come and go.
+    fn prune_stale_activity(&mut self) {
+        let own_session = self.own_session.clone();
+        let live_keys: std::collections::HashSet<String> = self
+            .tabs
+            .iter()
+            .map(|tab| {
+                let pane = self
+                    .get_focused_pane_title(tab.position)
+                    .map(|t| norm_session_name(&t))
+                    .unwrap_or_else(|| norm_session_name(&tab.name));
+                format!("{}\u{1}{}", own_session, pane)
+            })
+            .collect();
+        self.activity.retain(|k, _| live_keys.contains(k));
+    }
+
     fn render_vertical(&mut self, rows: usize, cols: usize) {
+        self.prune_stale_activity();
+
         let top_padding = self.style.padding_top;
         let available_rows = rows.saturating_sub(top_padding);
 
