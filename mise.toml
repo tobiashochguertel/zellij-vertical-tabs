@@ -6,59 +6,45 @@ PLUGIN_NAME = "zellij-vertical-tabs-and-panes"
 WASM = "target/wasm32-wasip1/release/zellij-vertical-tabs-and-panes.wasm"
 ZELLIJ_CONFIG = "{{ env.HOME }}/.config/zellij"
 
+# Task bodies live as scripts in ./scripts (see AGENTS.md):
+# .sh for simple tasks, uv+PEP723 .py or bun+TypeScript for advanced ones.
+
 [tasks.setup]
 description = "Install the wasm32-wasip1 rust target (once per toolchain)"
-run = "rustup target add wasm32-wasip1"
+run = "scripts/setup.sh"
 
 [tasks.build]
 description = "Build the plugin wasm (target pinned in .cargo/config.toml)"
-run = "cargo build --release"
+run = "scripts/build.sh"
 
 [tasks.install]
 description = "Install the plugin into ~/.config/zellij/plugins (plus legacy alias)"
 depends = ["build"]
-run = """
-mkdir -p "$ZELLIJ_CONFIG/plugins"
-cp "$WASM" "$ZELLIJ_CONFIG/plugins/$PLUGIN_NAME.wasm"
-cp "$WASM" "$ZELLIJ_CONFIG/plugins/zellij-vertical-tabs.wasm"
-echo "Installed $ZELLIJ_CONFIG/plugins/$PLUGIN_NAME.wasm (+ legacy alias)"
-"""
+run = "scripts/install.sh"
 
 [tasks.try]
 description = "Launch zellij with the left-sidebar layout in an isolated .try/ config dir (never touches ~/.config/zellij)"
 depends = ["build"]
-run = """
-TRY_DIR="{{ config_root }}/.try/zellij"
-mkdir -p "$TRY_DIR/plugins" "$TRY_DIR/layouts"
-cp "$WASM" "$TRY_DIR/plugins/$PLUGIN_NAME.wasm"
-sed "s|file:\\~/.config/zellij/plugins/[^\\"]*|file:$TRY_DIR/plugins/$PLUGIN_NAME.wasm|g" \\
-    examples/vertical-tabs-left.kdl > "$TRY_DIR/layouts/vertical-tabs-left.kdl"
-zellij --config-dir "$TRY_DIR" --layout vertical-tabs-left
-"""
+run = "scripts/try.sh"
 
 [tasks.test]
-description = "Run unit tests on the host target (.cargo/config.toml pins wasm32-wasip1, which can't execute natively)"
-run = "cargo test --workspace --target \"$(rustc -vV | sed -n 's/^host: //p')\""
+description = "Run tests on the host target (.cargo/config.toml pins wasm32-wasip1, which can't execute natively)"
+run = "scripts/test.sh"
 
 [tasks.coverage]
 description = "Test coverage summary via cargo-llvm-cov (needs cargo-llvm-cov + llvm-tools-preview; for HTML: cargo llvm-cov --html --open)"
-run = """
-rustup component add llvm-tools-preview
-cargo llvm-cov --workspace --target "$(rustc -vV | sed -n 's/^host: //p')" --summary-only
-"""
+run = "scripts/coverage.sh"
+
+[tasks.e2e]
+description = "Run e2e tests: real zellij session in tmux driving the built wasm (serial)"
+depends = ["build"]
+run = "scripts/e2e.sh"
 
 [tasks.merge]
 description = "Merge a feature branch into the default branch (--no-ff), push both, and switch back to the feature branch (see AGENTS.md: branch first, then merge)"
 usage = 'arg "<branch>"'
-run = """
-set -e
-BRANCH="{{arg(name="branch")}}"
-git checkout main
-git merge --no-ff "$BRANCH" -m "Merge branch '$BRANCH' into main"
-git push origin "$BRANCH" main
-git checkout "$BRANCH"
-"""
+run = "scripts/merge.sh"
 
 [tasks.clean]
 description = "Remove build artifacts"
-run = "cargo clean"
+run = "scripts/clean.sh"
