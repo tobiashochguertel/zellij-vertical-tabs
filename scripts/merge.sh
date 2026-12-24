@@ -21,6 +21,12 @@ fi
 git push origin "$BRANCH"
 $GH pr create -R "$REPO" --fill --base main --head "$BRANCH" || true
 $GH pr merge -R "$REPO" --merge "$BRANCH"
+# GitHub's merge commit can lag the merge API response — poll the fetch.
+for _ in 1 2 3 4 5; do
+  git fetch origin main
+  git merge-base --is-ancestor "$BRANCH" FETCH_HEAD && break
+  sleep 2
+done
 git checkout main
-git pull --ff-only
+git merge --ff-only origin/main
 git checkout "$BRANCH"
