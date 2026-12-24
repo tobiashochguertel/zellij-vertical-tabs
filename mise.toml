@@ -1,0 +1,34 @@
+[tools]
+rust = "latest"
+
+[env]
+PLUGIN_NAME = "zellij-vertical-tabs-and-panes"
+WASM = "target/wasm32-wasip1/release/zellij-vertical-tabs-and-panes.wasm"
+ZELLIJ_CONFIG = "{{ env.HOME }}/.config/zellij"
+
+[tasks.setup]
+description = "Install the wasm32-wasip1 rust target (once per toolchain)"
+run = "rustup target add wasm32-wasip1"
+
+[tasks.build]
+description = "Build the plugin wasm (target pinned in .cargo/config.toml)"
+run = "cargo build --release"
+
+[tasks.install]
+description = "Install the plugin into ~/.config/zellij/plugins (plus legacy alias)"
+depends = ["build"]
+run = """
+mkdir -p "$ZELLIJ_CONFIG/plugins"
+cp "$WASM" "$ZELLIJ_CONFIG/plugins/$PLUGIN_NAME.wasm"
+cp "$WASM" "$ZELLIJ_CONFIG/plugins/zellij-vertical-tabs.wasm"
+echo "Installed $ZELLIJ_CONFIG/plugins/$PLUGIN_NAME.wasm (+ legacy alias)"
+"""
+
+[tasks.try]
+description = "Launch zellij with the left-sidebar example layout"
+depends = ["install"]
+run = 'cp -n examples/vertical-tabs-left.kdl "$ZELLIJ_CONFIG/layouts/" 2>/dev/null; zellij --layout examples/vertical-tabs-left.kdl'
+
+[tasks.clean]
+description = "Remove build artifacts"
+run = "cargo clean"
