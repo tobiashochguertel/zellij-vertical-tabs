@@ -7,9 +7,20 @@
 # Usage: scripts/merge.sh <branch>  (mise passes the arg as $usage_branch)
 set -e
 BRANCH="${usage_branch:-$1}"
+REPO=$(git remote get-url origin | sed 's|.*github.com[:/]||; s|\.git$||')
+
+# gh needs a token that can create/merge PRs on this fork: if the env
+# token can't (e.g. a fine-grained PAT without PR scope), fall back to
+# the keyring login. -R is required: on a fork, gh defaults a PR's base
+# to the *upstream* repo.
+GH=gh
+if ! gh pr list -R "$REPO" >/dev/null 2>&1; then
+  GH="env -u GH_TOKEN -u GITHUB_TOKEN gh"
+fi
+
 git push origin "$BRANCH"
-gh pr create --fill --base main --head "$BRANCH" || true
-gh pr merge --merge "$BRANCH"
+$GH pr create -R "$REPO" --fill --base main --head "$BRANCH" || true
+$GH pr merge -R "$REPO" --merge "$BRANCH"
 git checkout main
-git pull
+git pull --ff-only
 git checkout "$BRANCH"
