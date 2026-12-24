@@ -16,6 +16,11 @@
 //!
 //! Run via `mise run e2e` (builds the wasm first, runs serially). Each
 //! test self-skips when tmux/zellij/wasm are missing.
+//!
+//! NOT covered: mouse click-to-switch (`switch_tab_to` via MouseInput) —
+//! tmux `send-keys` cannot inject mouse coordinates headless, and the
+//! plugin's pipe handler exposes no switch message. Manual verification
+//! only. The equivalent state transition is covered via `go-to-tab`.
 //! See https://github.com/tobiashochguertel/zellij-vertical-tabs/issues/10
 
 use std::cell::Cell;
@@ -383,6 +388,80 @@ fn pane_open_and_close_updates_pane_rows() {
         z.capture()
     );
 
+    // The focused pane row uses pane_format_active (accent) vs pane_format
+    // (muted). `capture-pane -e` returns whole screen lines whose right side
+    // is shell output, so crop to the sidebar's first 18 visible columns
+    // (pane size=18 in the layout) and reduce to the escape signature —
+    // text and padding stripped, so the same title echo elsewhere can't
+    // match and styling is all that's compared.
+    let sidebar_cell = |line: &str| -> String {
+        let mut out = String::new();
+        let mut visible = 0;
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                // Copy the escape verbatim: CSI is ESC '[' params final-byte.
+                out.push(c);
+                match chars.next() {
+                    Some('[') => {
+                        out.push('[');
+                        for c in chars.by_ref() {
+                            out.push(c);
+                            if ('@'..='~').contains(&c) {
+                                break;
+                            }
+                        }
+                    }
+                    Some(other) => out.push(other),
+                    None => break,
+                }
+                continue;
+            }
+            if visible >= 18 {
+                break;
+            }
+            out.push(c);
+            visible += 1;
+        }
+        out
+    };
+    let sig_for = |s: &str, title: &str| -> Option<String> {
+        s.lines()
+            .find(|l| l.contains(&format!("└ {title}")))
+            .map(|l| {
+                sidebar_cell(l)
+                    .replace(&format!("└ {title}"), "")
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect()
+            })
+    };
+    let styled = z.capture_styled();
+    let focused_sig = sig_for(&styled, "e2epane").expect("focused pane row missing");
+    let unfocused_sig = sig_for(&styled, "Pane #1").expect("unfocused pane row missing");
+    assert_ne!(
+        focused_sig, unfocused_sig,
+        "focused and unfocused pane rows rendered with identical styling:\n{styled}"
+    );
+
+    // Move focus to pane #1 → styling swaps: each row keeps its title but
+    // now carries the other row's escape signature.
+    z.run_cmd("zellij action focus-previous-pane");
+    let mut swapped = false;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(10) && !swapped {
+        let s = z.capture_styled();
+        if let (Some(e), Some(p)) = (sig_for(&s, "e2epane"), sig_for(&s, "Pane #1")) {
+            swapped = e == unfocused_sig && p == focused_sig;
+        }
+        sleep(POLL);
+    }
+    assert!(
+        swapped,
+        "active pane styling did not follow focus:\n{}",
+        z.capture_styled()
+    );
+
     // Close the focused pane → back to one pane row.
     z.run_cmd("zellij action close-pane");
     assert!(
@@ -478,12 +557,22 @@ fn custom_format_applies_accent_color_to_active_row() {
     };
     assert!(sidebar_up(&z), "sidebar never rendered:\n{}", z.capture());
 
-    // The active row uses format_active ("▶ {index} {name}") and fg=accent —
-    // capture with -e keeps the ANSI escapes so we can assert styling applied.
+    // The fixture layout configures format_active ("▶ {index} {name}
+    // {indicators}") with fg=accent — capture with -e keeps the ANSI escapes
+    // so we can assert the configured styling applied.
     let styled = z.capture_styled();
     let active_line = styled.lines().find(|l| l.contains('▶')).unwrap_or_default();
     assert!(
         active_line.contains('▶') && active_line.contains('\u{1b}'),
         "active row missing ANSI styling:\n{styled}"
+    );
+
+    // Toggling sync mode must surface the configured indicator_sync "⇄"
+    // token on the active row — proves the indicators config path renders.
+    z.run_cmd("zellij action toggle-active-sync-tab");
+    assert!(
+        z.wait_for("⇄", Duration::from_secs(10)),
+        "configured indicator_sync '⇄' never rendered:\n{}",
+        z.capture()
     );
 }
