@@ -40,6 +40,13 @@ zellij --config-dir "$TRY_DIR" --layout vertical-tabs-left
 description = "Run unit tests on the host target (.cargo/config.toml pins wasm32-wasip1, which can't execute natively)"
 run = "cargo test --workspace --target \"$(rustc -vV | sed -n 's/^host: //p')\""
 
+[tasks.coverage]
+description = "Test coverage summary via cargo-llvm-cov (needs cargo-llvm-cov + llvm-tools-preview; for HTML: cargo llvm-cov --html --open)"
+run = """
+rustup component add llvm-tools-preview
+cargo llvm-cov --workspace --target "$(rustc -vV | sed -n 's/^host: //p')" --summary-only
+"""
+
 [tasks.merge]
 description = "Merge a feature branch into the default branch (--no-ff), push both, and switch back to the feature branch (see AGENTS.md: branch first, then merge)"
 usage = 'arg "<branch>"'

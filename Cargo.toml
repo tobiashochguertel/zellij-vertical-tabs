@@ -9,6 +9,18 @@ repository = "https://github.com/kjaymiller/zellij-vertical-tabs-and-panes"
 [workspace]
 members = ["activity"]
 
+[[test]]
+name = "unit"
+path = "tests/unit/mod.rs"
+
+[[test]]
+name = "integration"
+path = "tests/integration/mod.rs"
+
+[[test]]
+name = "e2e"
+path = "tests/e2e/mod.rs"
+
 [dependencies]
 # Using a git dependency for zellij-tile to get unbold_all() method,
 # which is only available post-release (not yet released to crates.io).
