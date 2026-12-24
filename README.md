@@ -381,6 +381,7 @@ Send a pipe message named `activity` with a JSON payload:
 zellij pipe --name activity -- '{
   "zsession": "my-session",
   "name": "build",
+  "pane_id": '"$ZELLIJ_PANE_ID"',
   "subagents": {
     "a1": { "icon": "⌕", "glyph": "◉", "title": "explore auth" }
   },
@@ -395,9 +396,12 @@ zellij pipe --name activity -- '{
 | Field | Meaning |
 |-------|---------|
 | `zsession` | The zellij session the rows belong to. |
-| `name` | The tab/pane name the rows attach to. Rows render under the tab whose focused pane title (or tab name) matches. |
+| `name` | The tab/pane name the rows attach to. Used to match a tab when `pane_id` is absent, and shown in docs/examples for readability. |
+| `pane_id` | **Recommended.** The id of the pane the rows belong to — set this to `$ZELLIJ_PANE_ID` from inside the producing pane. Rows render under the tab whose focused pane has this id. |
 | `subagents` | Map of `id → {icon, glyph, title}`. `icon`/`glyph` default to `⊜`/`⚙` when omitted. |
 | `todos` | List of `{status, text}`, where `status` is `pending`, `in_progress`, or `done`. |
+
+> **Why `pane_id` matters:** without it, rows are matched by the focused pane's *title* text (or tab name) instead. If several tabs run the same program and none of them set a custom terminal title, their pane titles are identical (zellij falls back to the process name), so activity payloads collide onto one map entry and every one of those tabs ends up rendering the same rows. Sending `pane_id` sidesteps this entirely since pane ids are unique within a session.
 
 ### Rendering
 
@@ -406,7 +410,7 @@ zellij pipe --name activity -- '{
 - Rows are truncated to the tab bar width.
 - Styling is set by the `activity_format` layout option (default `#[fg=dim]{activity}`), where `{activity}` is the row text — uses the same inline color syntax as `format`.
 
-The plugin renders the most recent payload received for a given `(zsession, name)`. Freshness — for example dropping a finished sub-agent — is the producer's responsibility: send an updated payload to change what's shown.
+The plugin renders the most recent payload received for a given `(zsession, pane_id)` (or `(zsession, name)` when `pane_id` is omitted). Freshness — for example dropping a finished sub-agent — is the producer's responsibility: send an updated payload to change what's shown.
 
 ---
 
