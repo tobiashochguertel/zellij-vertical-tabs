@@ -1,0 +1,10 @@
+#!/bin/sh
+# Branch-first rule (see AGENTS.md): no direct commits to the default branch.
+branch="$(git symbolic-ref --short HEAD 2>/dev/null)"
+default="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
+[ -z "$default" ] && default="main"
+if [ "$branch" = "$default" ]; then
+    echo "pre-commit: direct commits to '$default' are not allowed — commit on a feature/* branch, then merge --no-ff." >&2
+    exit 1
+fi
+exit 0

@@ -40,6 +40,18 @@ zellij --config-dir "$TRY_DIR" --layout vertical-tabs-left
 description = "Run unit tests on the host target (.cargo/config.toml pins wasm32-wasip1, which can't execute natively)"
 run = "cargo test --workspace --target \"$(rustc -vV | sed -n 's/^host: //p')\""
 
+[tasks.merge]
+description = "Merge a feature branch into the default branch (--no-ff), push both, and switch back to the feature branch (see AGENTS.md: branch first, then merge)"
+usage = 'arg "<branch>"'
+run = """
+set -e
+BRANCH="{{arg(name="branch")}}"
+git checkout main
+git merge --no-ff "$BRANCH" -m "Merge branch '$BRANCH' into main"
+git push origin "$BRANCH" main
+git checkout "$BRANCH"
+"""
+
 [tasks.clean]
 description = "Remove build artifacts"
 run = "cargo clean"
