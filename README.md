@@ -1,6 +1,8 @@
 # Vertical Tab Bar for Zellij
 
-A zellij plugin that displays tabs vertically on the left or right side of the screen.
+> **Note:** This is a modification of [cfal/zellij-vertical-tabs](https://github.com/cfal/zellij-vertical-tabs). The primary addition in this fork is displaying the panes of the active tab beneath it in the vertical bar (enabled via `show_panes`). I will try to maintain compatibility with the upstream source so configuration and behavior remain interchangeable where possible.
+
+A zellij plugin that displays tabs vertically on the left or right side of the screen, with optional pane listings under the active tab.
 
 ![Vertical Tab Bar Screenshot](screenshot.png)
 
@@ -24,6 +26,7 @@ Horizontal tab bars become hard to read when you have many tabs - names get trun
 - **Tmux-style formatting** - Inline color syntax like `#[fg=accent]`
 - **Pane title support** - Display focused pane's terminal title via `{title}`
 - **Activity rows** - Optional extra lines under a tab, fed live by an external `pipe` message (e.g. surface an agent's running tasks)
+- **Pane listing** - Optionally show the panes of the active tab listed beneath it via `show_panes`
 
 ## Requirements
 
@@ -42,7 +45,7 @@ On first run, zellij will prompt you to grant permissions. Focus the plugin pane
 If the permissions popup doesn't seem responsive, you can write to the permissions file directly. On Linux, edit `~/.cache/zellij/permissions.kdl` and add:
 
 ```kdl
-"/absolute/path/to/zellij-vertical-tabs.wasm" {
+"/absolute/path/to/zellij-vertical-tabs-and-panes.wasm" {
     ReadApplicationState
     ChangeApplicationState
 }
@@ -52,33 +55,66 @@ If the permissions popup doesn't seem responsive, you can write to the permissio
 
 ### Download from Releases
 
-1. Download `zellij-vertical-tabs.wasm` from the [latest release](https://github.com/cfal/zellij-vertical-tabs/releases/latest)
+1. Download `zellij-vertical-tabs-and-panes.wasm` from the [latest release](https://github.com/kjaymiller/zellij-vertical-tabs-and-panes/releases/latest)
 
 2. Copy it to your zellij plugins directory:
    ```bash
    mkdir -p ~/.config/zellij/plugins
-   cp zellij-vertical-tabs.wasm ~/.config/zellij/plugins/
+   cp zellij-vertical-tabs-and-panes.wasm ~/.config/zellij/plugins/
    ```
 
-### Building from Source
+### Building from Source (with `make`)
 
-1. **Install the WebAssembly target** (one-time setup):
-   ```bash
-   rustup target add wasm32-wasip1
-   ```
+The repo ships a Makefile that builds the plugin, installs it into `~/.config/zellij/plugins/`, and drops a default layout into `~/.config/zellij/layouts/` so the plugin is wired in out of the box.
 
-2. **Clone and build**:
-   ```bash
-   git clone https://github.com/cfal/zellij-vertical-tabs.git
-   cd zellij-vertical-tabs
-   cargo build --release
-   ```
+```bash
+rustup target add wasm32-wasip1   # one-time
+git clone https://github.com/kjaymiller/zellij-vertical-tabs-and-panes.git
+cd zellij-vertical-tabs-and-panes
+make install
+```
 
-3. **Copy the plugin** to your zellij plugins directory:
-   ```bash
-   mkdir -p ~/.config/zellij/plugins
-   cp target/wasm32-wasip1/release/zellij-vertical-tabs.wasm ~/.config/zellij/plugins/
-   ```
+`make install` will:
+
+- build `target/wasm32-wasip1/release/zellij-vertical-tabs-and-panes.wasm`
+- copy it to `~/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm`
+- copy `examples/vertical-tabs-left.kdl` to `~/.config/zellij/layouts/vertical-tabs-left.kdl` (only if not already present — your customizations are safe)
+- remove the legacy `zellij-vertical-tabs.wasm` if present
+
+To use it as your default layout, add this to `~/.config/zellij/config.kdl`:
+
+```kdl
+default_layout "vertical-tabs-left"
+```
+
+### Updating
+
+After pulling new changes (or editing source locally), update the installed plugin and reload it in your current zellij session:
+
+```bash
+make update
+```
+
+`make update` runs `make install` then asks the running zellij session to reload the plugin in place — no need to close and reopen the pane. It must be run from inside a zellij pane (it reads `$ZELLIJ_SESSION_NAME`).
+
+Other targets: `make build`, `make reload`, `make uninstall`, `make help`.
+
+### Building manually (without `make`)
+
+```bash
+rustup target add wasm32-wasip1
+cargo build --release
+mkdir -p ~/.config/zellij/plugins
+cp target/wasm32-wasip1/release/zellij-vertical-tabs-and-panes.wasm ~/.config/zellij/plugins/
+```
+
+To reload in a running session:
+
+```bash
+zellij action start-or-reload-plugin file:$HOME/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm
+```
+
+> **Note on the build artifact:** Cargo writes the binary using the package name (`zellij-vertical-tabs-and-panes`). If you have an older `zellij-vertical-tabs.wasm` in your plugins directory from a prior install, delete it: `rm -f ~/.config/zellij/plugins/zellij-vertical-tabs.wasm`.
 
 ## Usage
 
@@ -111,7 +147,7 @@ Create your own layout file to customize the tab bar width and position.
 layout {
     pane split_direction="vertical" {
         pane size=18 borderless=true {
-            plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs.wasm"
+            plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm"
         }
         pane
     }
@@ -128,7 +164,7 @@ layout {
     pane split_direction="vertical" {
         pane  // Main content
         pane size=20 borderless=true {
-            plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs.wasm"
+            plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm"
         }
     }
     pane size=1 borderless=true {
@@ -143,7 +179,7 @@ layout {
 layout {
     pane split_direction="vertical" {
         pane size=15 borderless=true {
-            plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs.wasm"
+            plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm"
         }
         pane
     }
@@ -168,7 +204,7 @@ Then save your layout file as `~/.config/zellij/layouts/vertical-tabs-left.kdl`.
 Configure the plugin in your layout file:
 
 ```kdl
-plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs.wasm" {
+plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm" {
     // Tab format (inactive tabs)
     format "{index}:{name}"
 
@@ -195,6 +231,9 @@ plugin location="file:~/.config/zellij/plugins/zellij-vertical-tabs.wasm" {
     // Overflow indicator formats (when tabs don't fit)
     overflow_above "  ^ +{count}"
     overflow_below "  v +{count}"
+
+    // Show panes of the active tab listed under it
+    show_panes true
 
     // Activity row format ({activity} = the row text)
     activity_format "#[fg=dim]{activity}"
@@ -399,6 +438,15 @@ The plugin renders the most recent payload received for a given `(zsession, name
 ### New tabs show wrong title
 
 This is a known limitation. When a new tab is created, zellij sends the PaneUpdate event before the shell has set the terminal title via ANSI escape sequences. The plugin will show "..." until the title is available (usually after switching tabs or creating another tab).
+
+## Documentation
+
+Full docs (Diátaxis-organized) live under [`docs/`](docs/):
+
+- [Tutorials](docs/tutorials/) — guided walkthroughs (start with [Getting started](docs/tutorials/getting-started.md))
+- [How-to guides](docs/how-to/) — task-oriented recipes
+- [Reference](docs/reference/) — every option, variable, and message
+- [Explanation](docs/explanation/) — design notes and the relationship to upstream
 
 ## Resources
 
