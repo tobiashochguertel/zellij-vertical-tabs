@@ -25,9 +25,16 @@ echo "Installed $ZELLIJ_CONFIG/plugins/$PLUGIN_NAME.wasm (+ legacy alias)"
 """
 
 [tasks.try]
-description = "Launch zellij with the left-sidebar example layout"
-depends = ["install"]
-run = 'cp -n examples/vertical-tabs-left.kdl "$ZELLIJ_CONFIG/layouts/" 2>/dev/null; zellij --layout examples/vertical-tabs-left.kdl'
+description = "Launch zellij with the left-sidebar layout in an isolated .try/ config dir (never touches ~/.config/zellij)"
+depends = ["build"]
+run = """
+TRY_DIR="{{ config_root }}/.try/zellij"
+mkdir -p "$TRY_DIR/plugins" "$TRY_DIR/layouts"
+cp "$WASM" "$TRY_DIR/plugins/$PLUGIN_NAME.wasm"
+sed "s|file:\\~/.config/zellij/plugins/[^\\"]*|file:$TRY_DIR/plugins/$PLUGIN_NAME.wasm|g" \\
+    examples/vertical-tabs-left.kdl > "$TRY_DIR/layouts/vertical-tabs-left.kdl"
+zellij --config-dir "$TRY_DIR" --layout vertical-tabs-left
+"""
 
 [tasks.clean]
 description = "Remove build artifacts"
