@@ -21,6 +21,11 @@ the mise tasks are the documented path.
 
 ## Contributing
 
+- **Branch first, then merge.** Every change lands on a `feature/<name>`
+  branch first and reaches the default branch only via `--no-ff` merge.
+  Never commit work directly to the default branch — not even "small"
+  fixes; a fix to a feature's files belongs on that feature's branch
+  (then merge back).
 - One logical change per branch — name feature branches `feature/<name>`,
   branched from the default branch.
 - Example layouts live in `examples/`; keep them working when adding
