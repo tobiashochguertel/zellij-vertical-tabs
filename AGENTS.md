@@ -22,7 +22,7 @@ the mise tasks are the documented path.
 ## Contributing
 
 - One logical change per branch — name feature branches `feature/<name>`,
-  branched from `master`.
+  branched from the default branch.
 - Example layouts live in `examples/`; keep them working when adding
   config options, and document new options in `README.md`.
 - The plugin needs `ReadApplicationState` and `ChangeApplicationState`
