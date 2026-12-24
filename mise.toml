@@ -36,6 +36,10 @@ sed "s|file:\\~/.config/zellij/plugins/[^\\"]*|file:$TRY_DIR/plugins/$PLUGIN_NAM
 zellij --config-dir "$TRY_DIR" --layout vertical-tabs-left
 """
 
+[tasks.test]
+description = "Run unit tests on the host target (.cargo/config.toml pins wasm32-wasip1, which can't execute natively)"
+run = "cargo test --workspace --target \"$(rustc -vV | sed -n 's/^host: //p')\""
+
 [tasks.clean]
 description = "Remove build artifacts"
 run = "cargo clean"
