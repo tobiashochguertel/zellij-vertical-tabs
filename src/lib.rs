@@ -983,7 +983,13 @@ impl State {
         result
     }
 
-    pub fn render_vertical(&mut self, rows: usize, cols: usize) {
+    /// Compute the full frame: one line per row plus the click target
+    /// each line maps to (kept in lockstep so clicks stay aligned).
+    pub fn build_frame(
+        &mut self,
+        rows: usize,
+        cols: usize,
+    ) -> (Vec<String>, Vec<Option<RowTarget>>) {
         self.prune_stale_activity();
 
         let top_padding = self.style.padding_top;
@@ -1085,6 +1091,11 @@ impl State {
             targets.push(None);
         }
 
+        (lines, targets)
+    }
+
+    pub fn render_vertical(&mut self, rows: usize, cols: usize) {
+        let (lines, targets) = self.build_frame(rows, cols);
         self.row_targets = targets;
 
         for (i, line) in lines.iter().enumerate() {
