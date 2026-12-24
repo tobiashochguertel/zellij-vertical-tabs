@@ -3,8 +3,8 @@ name = "zellij-vertical-tabs-and-panes"
 version = "0.1.0"
 edition = "2024"
 description = "A vertical tab bar plugin for zellij with optional pane listings under the active tab"
-repository = "https://github.com/kjaymiller/zellij-vertical-tabs-and-panes"
 license = "MIT"
+repository = "https://github.com/kjaymiller/zellij-vertical-tabs-and-panes"
 
 [workspace]
 members = ["activity"]
@@ -17,6 +17,8 @@ members = ["activity"]
 # protobuf schema matches the installed zellij binary's wire protocol —
 # tracking main drifted behind an installed release and broke decoding
 # of some Mouse events (see plugin crash on scroll past the tab list).
+# zellij-tile >= 0.45.0 is also required for `mise run test`: native
+# host-function stubs only exist since 0.45.0.
 zellij-tile = { git = "https://github.com/zellij-org/zellij", rev = "efd8fd5a89a20c07a111d248ad7fce53848d2c18" }
 unicode-width = "0.2"
 activity = { path = "activity" }
