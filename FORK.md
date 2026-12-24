@@ -12,15 +12,39 @@ plus upstream PR #4 (activity rows).
 | `upstream`   | `cfal/zellij-vertical-tabs`                                |
 | `kjaymiller` | `kjaymiller/zellij-vertical-tabs-and-panes` (stale source) |
 
-## Branch model
+## Branch model — everything is upstream-bound
+
+There are **no "fork-internal" branches**: every `feature/*` branch is
+meant to become an upstream PR eventually. The only distinction is
+*sequencing* — where a branch sits in the merge queue:
 
 - `main` — integration branch: `upstream/master` + merged feature
-  branches. No direct feature commits.
-- `feature/<name>` — one feature per branch, **branched from
-  `upstream/master`** so each is a clean upstream-PR candidate. Merge into
-  `main` with `--no-ff`.
+  branches. No direct feature commits (GitHub branch protection requires
+  PRs; repo allows merge commits only).
+- `feature/<name>` — one work item per branch (named for the issue, not
+  the files it touches):
+  - **Independent work** → branched from `upstream/master`, a clean
+    upstream-PR candidate from day one (e.g. `show-panes`, `mise-tasks`).
+  - **Work depending on unmerged features** → stacked on `main` (or on
+    the branch it depends on). Its diff vs `upstream/master` includes the
+    stack below it — that self-heals as the lower PRs merge upstream.
 - `pr-<n>-<desc>` — fetched upstream PR heads
   (`git fetch upstream refs/pull/<n>/head:pr-<n>-<desc>`).
+
+### Upstream PR queue (order matters)
+
+1. `feature/show-panes`, `feature/mise-tasks` — open first, both are
+   already clean diffs vs `upstream/master`.
+2. `feature/branch-guardrails` — after `mise-tasks` merges upstream
+   (it is stacked on it for `mise.toml`).
+3. `feature/tests` — after `show-panes`/`mise-tasks` land upstream (it
+   tests those features).
+4. Remaining small branches (`enforce-merge-pr`, `commit-issue-ref`,
+   `fork-docs`) — last.
+
+After each upstream merge: `git rebase upstream/master` the remaining
+branches so each PR shows only its own commits, and re-merge the
+rebased state into `main`.
 
 ## Sync with upstream
 
