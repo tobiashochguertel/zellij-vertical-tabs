@@ -1,0 +1,8 @@
+// e2e test fixture: minimal deterministic zellij config for the
+// sandboxed session (target/e2e/zellij). Never touches the user's
+// ~/.config/zellij.
+//
+// default_shell: bare sh — the user's login shell (zsh) auto-launches a
+// NESTED zellij from its rc files, which steals input and config.
+default_shell "/bin/sh"
+show_startup_tips false
