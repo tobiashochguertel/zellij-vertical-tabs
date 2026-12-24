@@ -1,0 +1,21 @@
+#!/bin/sh
+# Require a work-item reference (#N) in commit messages on feature/* branches:
+# a commit that can't name its issue is probably on the wrong branch.
+# (Merge commits and commits on the default branch are exempt.)
+set -e
+
+BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+case "$BRANCH" in
+  feature/*) ;;
+  *) exit 0 ;;
+esac
+
+MSG_FILE="$1"
+# Merge commits have a MERGE_MSG-style message; skip them
+grep -q '^Merge ' "$MSG_FILE" && exit 0
+
+if ! grep -qE '#[0-9]+' "$MSG_FILE"; then
+  echo "commit-msg: feature branches require a work-item reference, e.g. '(#6)'" >&2
+  echo "commit-msg: a commit that can't name its issue is probably on the wrong branch." >&2
+  exit 1
+fi
