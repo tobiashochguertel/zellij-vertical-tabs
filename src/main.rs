@@ -135,7 +135,7 @@ fn parse_rgb_func(inner: &str) -> Option<(u8, u8, u8)> {
 // ========== STYLE SYSTEM ==========
 
 /// Inline style from #[...] directive
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct InlineStyle {
     fg: ColorSpec,
     bg: ColorSpec,
@@ -1230,4 +1230,533 @@ fn truncate_string(s: &str, max_width: usize) -> String {
         width += ch_width;
     }
     truncated
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ---------- fixtures ----------
+
+    fn tab(position: usize, name: &str, active: bool) -> TabInfo {
+        TabInfo {
+            position,
+            name: name.to_string(),
+            active,
+            ..Default::default()
+        }
+    }
+
+    fn pane(id: u32, title: &str, is_plugin: bool, is_focused: bool) -> PaneInfo {
+        PaneInfo {
+            id,
+            title: title.to_string(),
+            is_plugin,
+            is_focused,
+            ..Default::default()
+        }
+    }
+
+    fn pipe(name: &str, payload: Option<String>) -> PipeMessage {
+        PipeMessage::new(PipeSource::Keybind, name, &payload, &None, false)
+    }
+
+    fn granted_state() -> State {
+        State {
+            permissions_granted: true,
+            ..Default::default()
+        }
+    }
+
+    /// Concatenated segment text, ignoring styles.
+    fn plain(st: &StyledText) -> String {
+        st.segments.iter().map(|s| s.text.as_str()).collect()
+    }
+
+    /// Strip ANSI escape sequences from a rendered line.
+    fn visible(s: &str) -> String {
+        let mut out = String::new();
+        let mut chars = s.chars();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' {
+                for c2 in chars.by_ref() {
+                    if c2 == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    // ---------- color & style parsing ----------
+
+    #[test]
+    fn color_spec_ansi_codes() {
+        assert_eq!(ColorSpec::Default.to_ansi_fg(), "");
+        assert_eq!(ColorSpec::EightBit(240).to_ansi_fg(), "\x1b[38;5;240m");
+        assert_eq!(ColorSpec::Rgb(1, 2, 3).to_ansi_bg(), "\x1b[48;2;1;2;3m");
+    }
+
+    #[test]
+    fn parse_color_spec_hex() {
+        assert_eq!(parse_color_spec("#444444"), ColorSpec::Rgb(68, 68, 68));
+        assert_eq!(parse_color_spec("#f00"), ColorSpec::Rgb(255, 0, 0));
+        assert_eq!(parse_color_spec("#zzzzzz"), ColorSpec::Default);
+        assert_eq!(parse_color_spec("#12"), ColorSpec::Default);
+    }
+
+    #[test]
+    fn parse_color_spec_rgb_func() {
+        assert_eq!(
+            parse_color_spec("rgb(68, 68, 68)"),
+            ColorSpec::Rgb(68, 68, 68)
+        );
+        assert_eq!(parse_color_spec("rgb(1,2)"), ColorSpec::Default);
+        assert_eq!(parse_color_spec("rgb(300,0,0)"), ColorSpec::Default);
+    }
+
+    #[test]
+    fn parse_color_spec_numeric_and_named() {
+        assert_eq!(parse_color_spec("238"), ColorSpec::EightBit(238));
+        assert_eq!(parse_color_spec("accent"), ColorSpec::EightBit(39));
+        assert_eq!(parse_color_spec("RED"), ColorSpec::EightBit(196));
+        assert_eq!(parse_color_spec("bogus"), ColorSpec::Default);
+        assert_eq!(parse_color_spec("none"), ColorSpec::Default);
+    }
+
+    #[test]
+    fn style_directive_parses_attributes() {
+        let s = parse_style_directive("fg=#ff0000, bg=238, bold, dim, fill");
+        assert_eq!(s.fg, ColorSpec::Rgb(255, 0, 0));
+        assert_eq!(s.bg, ColorSpec::EightBit(238));
+        assert!(s.bold && s.dim && s.fill);
+    }
+
+    #[test]
+    fn style_directive_reset_clears() {
+        let s = parse_style_directive("bold,fg=red,reset");
+        assert_eq!(s, InlineStyle::default());
+        assert!(!s.has_any_style());
+    }
+
+    #[test]
+    fn inline_style_ansi_output() {
+        let s = parse_style_directive("bold,fg=196");
+        let ansi = s.to_ansi();
+        assert!(ansi.contains("\x1b[1m"));
+        assert!(ansi.contains("\x1b[38;5;196m"));
+    }
+
+    // ---------- format parsing ----------
+
+    #[test]
+    fn tmux_format_parses_mixed_tokens() {
+        let tokens = parse_tmux_format("pre #[fg=red]{name} post {=4:index}");
+        assert!(matches!(tokens[0], FormatToken::Literal(ref t) if t == "pre "));
+        assert!(matches!(tokens[1], FormatToken::Style(_)));
+        assert!(matches!(tokens[2], FormatToken::Variable { ref name, width: None } if name == "name"));
+        assert!(matches!(tokens[3], FormatToken::Literal(ref t) if t == " post "));
+        assert!(matches!(tokens[4], FormatToken::Variable { ref name, width: Some(4) } if name == "index"));
+    }
+
+    #[test]
+    fn tmux_format_hash_prefixed_variable() {
+        let tokens = parse_tmux_format("#{name}");
+        assert_eq!(tokens.len(), 1);
+        assert!(matches!(tokens[0], FormatToken::Variable { ref name, .. } if name == "name"));
+    }
+
+    #[test]
+    fn tmux_format_bare_hash_is_literal() {
+        let tokens = parse_tmux_format("a#b");
+        assert_eq!(tokens.len(), 1);
+        assert!(matches!(tokens[0], FormatToken::Literal(ref t) if t == "a#b"));
+    }
+
+    #[test]
+    fn parse_styled_string_applies_style() {
+        let st = parse_styled_string("#[fg=240]x#[reset]y");
+        assert_eq!(st.segments.len(), 2);
+        assert_eq!(st.segments[0].style.fg, ColorSpec::EightBit(240));
+        assert_eq!(st.segments[1].style, InlineStyle::default());
+    }
+
+    // ---------- StyledText ----------
+
+    #[test]
+    fn styled_text_skips_empty_and_measures_width() {
+        let mut st = StyledText::new();
+        st.push("".into(), InlineStyle::default());
+        st.push("ab".into(), InlineStyle::default());
+        st.push("cd".into(), InlineStyle::default());
+        assert_eq!(st.segments.len(), 2);
+        assert_eq!(st.display_width(), 4);
+    }
+
+    #[test]
+    fn styled_text_ansi_wraps_styled_segments() {
+        let mut st = StyledText::new();
+        st.push("plain".into(), InlineStyle::default());
+        st.push("hot".into(), parse_style_directive("bold"));
+        let ansi = st.to_ansi();
+        assert!(ansi.starts_with("plain"));
+        assert!(ansi.contains("\x1b[0m\x1b[1mhot"));
+        assert!(ansi.ends_with("\x1b[0m"));
+    }
+
+    #[test]
+    fn styled_text_truncate_respects_display_width() {
+        let mut st = StyledText::new();
+        st.push("hello".into(), InlineStyle::default());
+        st.push("abcdef".into(), InlineStyle::default());
+        let t = st.truncate(7);
+        assert_eq!(t.display_width(), 7);
+        assert_eq!(t.segments[0].text, "hello");
+        assert_eq!(t.segments[1].text, "ab");
+    }
+
+    // ---------- small helpers ----------
+
+    #[test]
+    fn truncate_string_behaviour() {
+        assert_eq!(truncate_string("short", 10), "short");
+        assert_eq!(truncate_string("a-long-name", 6), "a-l...");
+        assert_eq!(truncate_string("abc", 2), "..");
+        assert_eq!(truncate_string("ab", 3), "ab");
+    }
+
+    #[test]
+    fn norm_session_name_strips_leading_symbol() {
+        assert_eq!(norm_session_name("dev"), "dev");
+        assert_eq!(norm_session_name("⚙ agent"), "agent");
+        assert_eq!(norm_session_name("  spaced"), "spaced");
+    }
+
+    #[test]
+    fn activity_keys_format() {
+        assert_eq!(
+            activity_key_by_pane_id("sess", 7),
+            "sess\u{1}pid:7"
+        );
+        assert_eq!(
+            activity_key_by_name("sess", "⚙ fix"),
+            "sess\u{1}fix"
+        );
+    }
+
+    #[test]
+    fn expand_overflow_format_replaces_count() {
+        let mut s = granted_state();
+        s.style.overflow_above = "  ^ +{count} more".to_string();
+        assert_eq!(s.expand_overflow_format(&s.style.overflow_above, 3), "  ^ +3 more");
+    }
+
+    // ---------- calculate_visible_range ----------
+
+    #[test]
+    fn visible_range_all_fit() {
+        assert_eq!(calculate_visible_range(5, 10, 2), (0, 5, 0, 0));
+        assert_eq!(calculate_visible_range(0, 10, 0), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn visible_range_overflow_keeps_active() {
+        // 10 tabs, 5 rows -> 3 visible + 2 indicators
+        let (start, end, above, below) = calculate_visible_range(10, 5, 4);
+        assert_eq!(end - start, 3);
+        assert!(start <= 4 && 4 < end);
+        assert_eq!(above, start);
+        assert_eq!(below, 10 - end);
+    }
+
+    #[test]
+    fn visible_range_tiny_space() {
+        let (start, end, above, below) = calculate_visible_range(10, 2, 4);
+        assert_eq!((start, end, above, below), (0, 0, 10, 0));
+    }
+
+    // ---------- pane helpers ----------
+
+    fn manifest_with(position: usize, panes: Vec<PaneInfo>) -> PaneManifest {
+        let mut m = PaneManifest::default();
+        m.panes.insert(position, panes);
+        m
+    }
+
+    #[test]
+    fn focused_pane_title_skips_plugins_and_placeholders() {
+        let mut s = granted_state();
+        s.pane_manifest = manifest_with(
+            0,
+            vec![
+                pane(1, "agent", true, true),           // plugin focused - skipped
+                pane(2, "Pane #2", false, true),        // placeholder title -> None
+            ],
+        );
+        assert_eq!(s.get_focused_pane_title(0), None);
+        assert_eq!(s.get_focused_pane_id(0), Some(2));
+
+        s.pane_manifest = manifest_with(0, vec![pane(3, "vim main.rs", false, true)]);
+        assert_eq!(s.get_focused_pane_title(0).as_deref(), Some("vim main.rs"));
+    }
+
+    #[test]
+    fn activity_keys_prefer_pane_title_else_tab_name() {
+        let mut s = granted_state();
+        s.own_session = "sess".into();
+        s.pane_manifest = manifest_with(0, vec![pane(1, "build", false, true)]);
+        let t = tab(0, "Tab #1", true);
+        let (pid_key, name_key) = s.activity_keys_for_tab(&t);
+        assert_eq!(pid_key.as_deref(), Some("sess\u{1}pid:1"));
+        assert_eq!(name_key, "sess\u{1}build");
+
+        // no panes -> falls back to tab name
+        s.pane_manifest = PaneManifest::default();
+        let t2 = tab(1, "work", false);
+        let (pid_key2, name_key2) = s.activity_keys_for_tab(&t2);
+        assert_eq!(pid_key2, None);
+        assert_eq!(name_key2, "sess\u{1}work");
+    }
+
+    #[test]
+    fn active_tab_panes_filters_and_sorts() {
+        let mut s = granted_state();
+        s.tabs = vec![tab(0, "a", true)];
+        s.active_tab_idx = 1;
+        s.pane_manifest = manifest_with(
+            0,
+            vec![
+                pane(2, "t2", false, false),
+                pane(1, "plug", true, false),
+                pane(0, "t1", false, true),
+            ],
+        );
+        let ids: Vec<u32> = s.active_tab_panes().iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![0, 2]); // plugin filtered, sorted by id
+
+        s.style.show_plugin_panes = true;
+        let ids: Vec<u32> = s.active_tab_panes().iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![0, 2, 1]); // plugins last
+
+        s.style.show_panes = false;
+        assert!(s.active_tab_panes().is_empty());
+    }
+
+    // ---------- format expansion ----------
+
+    #[test]
+    fn expand_format_renders_index_name_and_indicators() {
+        let mut s = granted_state();
+        s.tabs = vec![tab(0, "work", true)];
+        let mut t = s.tabs[0].clone();
+        t.is_fullscreen_active = true;
+        t.is_sync_panes_active = true;
+        let st = s.expand_tmux_format("#[bold]{index}:{name} {indicators}", &t, 1);
+        assert_eq!(plain(&st), "1:work ZS*"); // fullscreen + sync + active
+        assert!(st.to_ansi().contains("\x1b[1m"));
+    }
+
+    #[test]
+    fn expand_format_rename_tab_placeholder() {
+        let mut s = granted_state();
+        s.mode_info.mode = InputMode::RenameTab;
+        let t = tab(0, "", true);
+        let st = s.expand_tmux_format("{name}", &t, 1);
+        assert_eq!(st.to_ansi(), "Enter name...");
+    }
+
+    #[test]
+    fn expand_format_name_falls_back_to_pane_title() {
+        let mut s = granted_state();
+        s.pane_manifest = manifest_with(0, vec![pane(1, "cargo build", false, true)]);
+        let t = tab(0, "Tab #1", true);
+        let st = s.expand_tmux_format("{name}", &t, 1);
+        assert_eq!(st.to_ansi(), "cargo build");
+    }
+
+    #[test]
+    fn expand_format_explicit_width_and_max_name_length() {
+        let mut s = granted_state();
+        s.style.max_name_length = 5;
+        let t = tab(0, "verylongname", true);
+        assert_eq!(s.expand_tmux_format("{name}", &t, 1).to_ansi(), "ve...");
+        assert_eq!(s.expand_tmux_format("{=8:name}", &t, 1).to_ansi(), "veryl...");
+    }
+
+    #[test]
+    fn expand_pane_format_renders_title_and_id() {
+        let s = granted_state();
+        let p = pane(7, "editor", false, true);
+        let st = s.expand_pane_format("  └ {title} ({id})", &p, 1);
+        assert_eq!(st.to_ansi(), "  └ editor (7)");
+
+        let unnamed = pane(9, "", false, false);
+        let st = s.expand_pane_format("{title}", &unnamed, 1);
+        assert_eq!(st.to_ansi(), "Pane #9");
+    }
+
+    // ---------- line building ----------
+
+    #[test]
+    fn build_line_pads_to_cols_and_appends_border() {
+        let mut s = granted_state();
+        s.style.border = "#[fg=240]│".into();
+        let st = parse_styled_string("hi");
+        let line = s.build_line(&st, 10, false);
+        assert!(line.starts_with("hi"));
+        assert!(line.contains("\x1b[38;5;240m│"));
+        // content padded to cols - border(1) = 9 visible columns
+        assert_eq!(visible(&line), "hi       │");
+    }
+
+    #[test]
+    fn build_line_truncates_overflow() {
+        let s = granted_state();
+        let mut st = StyledText::new();
+        st.push("x".repeat(20), InlineStyle::default());
+        let line = s.build_line(&st, 5, false);
+        assert_eq!(line, "xxxxx");
+    }
+
+    #[test]
+    fn build_empty_line_respects_border() {
+        let mut s = granted_state();
+        assert_eq!(s.build_empty_line(4), "    ");
+        s.style.border = "│".into();
+        assert!(s.build_empty_line(4).ends_with('│'));
+    }
+
+    // ---------- activity pruning ----------
+
+    #[test]
+    fn prune_stale_activity_drops_unmatched() {
+        let mut s = granted_state();
+        s.own_session = "sess".into();
+        s.tabs = vec![tab(0, "work", true)];
+        s.pane_manifest = manifest_with(0, vec![pane(1, "vim", false, true)]);
+        s.activity.insert(
+            activity_key_by_pane_id("sess", 1),
+            activity::Activity::default(),
+        );
+        s.activity.insert(
+            activity_key_by_name("sess", "gone"),
+            activity::Activity::default(),
+        );
+        s.prune_stale_activity();
+        assert_eq!(s.activity.len(), 1);
+        assert!(s.activity.contains_key("sess\u{1}pid:1"));
+    }
+
+    // ---------- update() ----------
+
+    #[test]
+    fn update_queues_events_until_permissions_granted() {
+        let mut s = State::default();
+        let tabs = vec![tab(0, "a", true)];
+        assert!(!s.update(Event::TabUpdate(tabs.clone())));
+        assert_eq!(s.pending_events.len(), 1);
+
+        let rendered = s.update(Event::PermissionRequestResult(PermissionStatus::Granted));
+        assert!(rendered);
+        assert!(s.permissions_granted);
+        assert!(s.pending_events.is_empty());
+        assert_eq!(s.tabs, tabs);
+    }
+
+    #[test]
+    fn update_tab_update_sets_active_and_dirty_flag() {
+        let mut s = granted_state();
+        let tabs = vec![tab(0, "a", false), tab(1, "b", true)];
+        assert!(s.update(Event::TabUpdate(tabs.clone())));
+        assert_eq!(s.active_tab_idx, 2);
+        assert_eq!(s.tabs, tabs);
+        // identical update -> nothing to re-render
+        assert!(!s.update(Event::TabUpdate(tabs)));
+    }
+
+    #[test]
+    fn update_pane_update_always_renders() {
+        let mut s = granted_state();
+        assert!(s.update(Event::PaneUpdate(PaneManifest::default())));
+    }
+
+    #[test]
+    fn update_session_update_tracks_own_session() {
+        let mut s = granted_state();
+        let sessions = vec![
+            SessionInfo {
+                name: "other".into(),
+                is_current_session: false,
+                ..Default::default()
+            },
+            SessionInfo {
+                name: "mine".into(),
+                is_current_session: true,
+                ..Default::default()
+            },
+        ];
+        assert!(s.update(Event::SessionUpdate(sessions.clone(), vec![])));
+        assert_eq!(s.own_session, "mine");
+        assert!(!s.update(Event::SessionUpdate(sessions, vec![])));
+    }
+
+    #[test]
+    fn update_mouse_scroll_is_noop_host_call() {
+        let mut s = granted_state();
+        s.tabs = vec![tab(0, "a", true), tab(1, "b", false)];
+        s.active_tab_idx = 1;
+        // host fns are no-ops natively; must not panic
+        assert!(!s.update(Event::Mouse(Mouse::ScrollDown(0))));
+        assert!(!s.update(Event::Mouse(Mouse::ScrollUp(0))));
+    }
+
+    // ---------- pipe() ----------
+
+    #[test]
+    fn pipe_selectable_messages_toggle_flag() {
+        let mut s = granted_state();
+        assert!(!s.pipe(pipe("set_selectable", Some("true".into()))));
+        assert!(s.is_selectable);
+        assert!(!s.pipe(pipe("toggle_selectable", None)));
+        assert!(!s.is_selectable);
+        assert!(!s.pipe(pipe("set_selectable", Some("bogus".into()))));
+        assert!(!s.is_selectable);
+    }
+
+    #[test]
+    fn pipe_activity_stores_by_pane_id_key() {
+        let mut s = granted_state();
+        let payload = r#"{"zsession":"sess","name":"job","pane_id":7,"todos":[{"status":"pending","text":"t"}]}"#;
+        assert!(s.pipe(pipe("activity", Some(payload.into()))));
+        assert!(s.activity.contains_key("sess\u{1}pid:7"));
+
+        let by_name = r#"{"zsession":"sess","name":"job2","todos":[]}"#;
+        assert!(s.pipe(pipe("activity", Some(by_name.into()))));
+        assert!(s.activity.contains_key("sess\u{1}job2"));
+
+        // malformed payload -> no render, nothing stored
+        assert!(!s.pipe(pipe("activity", Some("not json".into()))));
+        assert!(!s.pipe(pipe("unknown_pipe", None)));
+    }
+
+    // ---------- click routing ----------
+
+    #[test]
+    fn get_tab_at_row_direct_hit_and_overflow() {
+        let mut s = granted_state();
+        s.tabs = (0..3).map(|i| tab(i, &format!("t{}", i), i == 1)).collect();
+        s.active_tab_idx = 2;
+        s.last_rows = 10;
+        assert_eq!(s.get_tab_at_row(0), Some(1));
+        assert_eq!(s.get_tab_at_row(2), Some(3));
+
+        // many tabs, small rows -> row 0 is the "above" indicator
+        s.tabs = (0..10).map(|i| tab(i, &format!("t{}", i), i == 5)).collect();
+        s.active_tab_idx = 6;
+        s.last_rows = 5;
+        assert!(s.get_tab_at_row(0).is_some());
+    }
 }
