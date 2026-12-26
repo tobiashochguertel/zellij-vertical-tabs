@@ -16,13 +16,14 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        components: rustfmt
+    - name: Install mise + tools (mise.toml)
+      uses: jdx/mise-action@v2
+
+    - name: Provision toolchain
+      run: mise run setup
 
     - name: Check formatting
-      run: cargo fmt -- --check
+      run: mise run fmt
 
   clippy:
     name: Clippy
@@ -30,11 +31,11 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        components: clippy
-        targets: wasm32-wasip1
+    - name: Install mise + tools (mise.toml)
+      uses: jdx/mise-action@v2
+
+    - name: Provision toolchain
+      run: mise run setup
 
     - name: Cache cargo registry
       uses: actions/cache@v5
@@ -55,4 +56,4 @@ jobs:
         key: ${{ runner.os }}-cargo-build-target-wasm32-wasip1-${{ hashFiles('**/Cargo.lock') }}
 
     - name: Run clippy
-      run: cargo clippy --target wasm32-wasip1 -- -D warnings
+      run: mise run clippy
