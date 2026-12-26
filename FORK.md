@@ -67,6 +67,28 @@ Fork changes are additive; resolve conflicts by keeping both feature sets.
 
 ## Releasing
 
+### Version and tag policy
+
+Decision from #24 (2026-12-26): keep upstream-compatible `v*` tags for now;
+do **not** introduce a fork-specific tag prefix. Handle collisions by version
+selection instead:
+
+- Do not publish the existing `v0.1.0` draft release. Upstream already owns a
+  `v0.1.0` tag and release, so this fork's first published release must not
+  reuse that version.
+- The first published fork release should be `v0.1.1` or the next higher
+  version that release-plz derives from conventional commits.
+- Stay below `1.0.0` until there is an explicit stability decision. Until
+  then, do not use breaking-change conventional-commit markers (`!` or
+  `BREAKING CHANGE`) that would make release-plz propose a major version.
+- Before merging a release PR, compare the proposed tag with upstream's tags
+  (`git ls-remote --tags upstream`). If upstream already owns that version,
+  skip it and choose the next free patch/minor version instead of retagging
+  or overwriting anything.
+- Keep fetching upstream with `--no-tags` as documented above; upstream tag
+  collisions are handled by release-version selection, not by importing or
+  rewriting upstream tags.
+
 Automated via **release-plz** (`release-plz.toml` +
 `.github/workflows/release-plz.yml`):
 
