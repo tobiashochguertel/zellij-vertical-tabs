@@ -89,7 +89,8 @@ fn activity_pipe_feeds_tab_rows() {
     ));
     s.update(Event::TabUpdate(vec![tab(0, "work", true)]));
 
-    let payload = r#"{"zsession":"sess","name":"work","todos":[{"status":"pending","text":"ship it"}]}"#;
+    let payload =
+        r#"{"zsession":"sess","name":"work","todos":[{"status":"pending","text":"ship it"}]}"#;
     assert!(s.pipe(pipe("activity", Some(payload.into()))));
     assert_eq!(s.activity.len(), 1);
     assert!(s.activity.contains_key("sess\u{1}work"));
@@ -100,7 +101,10 @@ fn activity_pipe_feeds_tab_rows() {
 fn left_click_uses_row_targets() {
     let mut s = State::default();
     s.update(Event::PermissionRequestResult(PermissionStatus::Granted));
-    s.update(Event::TabUpdate(vec![tab(0, "a", true), tab(1, "b", false)]));
+    s.update(Event::TabUpdate(vec![
+        tab(0, "a", true),
+        tab(1, "b", false),
+    ]));
 
     // simulate a rendered frame: row 1 targets tab 2
     s.row_targets = vec![None, Some(RowTarget::Tab(2))];

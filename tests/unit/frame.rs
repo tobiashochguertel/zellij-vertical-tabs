@@ -27,7 +27,9 @@ fn frame_all_tabs_fit() {
 fn frame_overflow_indicators_and_targets() {
     let mut s = granted_state();
     s.style.show_panes = false;
-    s.tabs = (0..10).map(|i| tab(i, &format!("t{}", i), i == 5)).collect();
+    s.tabs = (0..10)
+        .map(|i| tab(i, &format!("t{}", i), i == 5))
+        .collect();
     s.active_tab_idx = 6;
 
     let (lines, targets) = s.build_frame(5, 20);

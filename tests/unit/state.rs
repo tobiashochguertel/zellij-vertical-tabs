@@ -159,7 +159,8 @@ fn pipe_selectable_messages_toggle_flag() {
 #[test]
 fn pipe_activity_stores_by_pane_id_key() {
     let mut s = granted_state();
-    let payload = r#"{"zsession":"sess","name":"job","pane_id":7,"todos":[{"status":"pending","text":"t"}]}"#;
+    let payload =
+        r#"{"zsession":"sess","name":"job","pane_id":7,"todos":[{"status":"pending","text":"t"}]}"#;
     assert!(s.pipe(pipe("activity", Some(payload.into()))));
     assert!(s.activity.contains_key("sess\u{1}pid:7"));
 
@@ -184,7 +185,9 @@ fn get_tab_at_row_direct_hit_and_overflow() {
     assert_eq!(s.get_tab_at_row(2), Some(3));
 
     // many tabs, small rows -> row 0 is the "above" indicator
-    s.tabs = (0..10).map(|i| tab(i, &format!("t{}", i), i == 5)).collect();
+    s.tabs = (0..10)
+        .map(|i| tab(i, &format!("t{}", i), i == 5))
+        .collect();
     s.active_tab_idx = 6;
     s.last_rows = 5;
     assert!(s.get_tab_at_row(0).is_some());
