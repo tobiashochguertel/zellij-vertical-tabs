@@ -19,10 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip1
+      - name: Install mise + tools (mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Provision toolchain
+        run: mise run setup
 
       - name: Setup cache
         uses: Swatinem/rust-cache@v2
@@ -30,7 +31,7 @@ jobs:
           key: wasm32-wasip1
 
       - name: Build plugin
-        run: cargo build --release --target wasm32-wasip1
+        run: mise run build
 
       - name: Verify plugin exists
         run: |
@@ -73,9 +74,13 @@ jobs:
           find artifacts -type f -name "*.wasm" -exec cp {} release-artifacts/ \;
           ls -la release-artifacts/
 
+      # Publish behavior is per-repo configurable:
+      #   Settings > Secrets and variables > Actions > Variables > AUTO_PUBLISH
+      #   AUTO_PUBLISH=true  -> release is published immediately
+      #   unset / other    -> draft release, publish manually
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
           files: release-artifacts/*
-          draft: true
+          draft: ${{ vars.AUTO_PUBLISH != 'true' }}
           generate_release_notes: true

@@ -10,8 +10,20 @@ ZELLIJ_CONFIG = "{{ env.HOME }}/.config/zellij"
 # .sh for simple tasks, uv+PEP723 .py or bun+TypeScript for advanced ones.
 
 [tasks.setup]
-description = "Install the wasm32-wasip1 rust target (once per toolchain)"
+description = "Provision the toolchain: wasm32-wasip1 target + rustfmt/clippy components (once per toolchain; CI runs this too)"
 run = "scripts/setup.sh"
+
+[tasks.fmt]
+description = "Check formatting (CI Lint/Format job)"
+run = "scripts/fmt.sh"
+
+[tasks.clippy]
+description = "Clippy with warnings denied (CI Lint/Clippy job)"
+run = "scripts/clippy.sh"
+
+[tasks.lint]
+description = "Run both lint checks (fmt + clippy)"
+depends = ["fmt", "clippy"]
 
 [tasks.build]
 description = "Build the plugin wasm (target pinned in .cargo/config.toml)"
