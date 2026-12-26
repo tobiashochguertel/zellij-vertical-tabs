@@ -48,9 +48,19 @@ rebased state into `main`.
 
 ## Sync with upstream
 
+Fetch upstream without tags: upstream and this fork can both own `v*` tags,
+and fetching upstream's tags otherwise fails noisily with "would clobber
+existing tag" once the same tag name exists here:
+
 ```bash
-git fetch upstream
+git fetch upstream --no-tags
 git checkout main && git merge upstream/master
+```
+
+Or disable upstream tag fetching once per clone:
+
+```bash
+git config remote.upstream.tagOpt --no-tags
 ```
 
 Fork changes are additive; resolve conflicts by keeping both feature sets.
