@@ -70,7 +70,9 @@ fn tmux_format_parses_mixed_tokens() {
     assert!(matches!(tokens[1], FormatToken::Style(_)));
     assert!(matches!(tokens[2], FormatToken::Variable { ref name, width: None } if name == "name"));
     assert!(matches!(tokens[3], FormatToken::Literal(ref t) if t == " post "));
-    assert!(matches!(tokens[4], FormatToken::Variable { ref name, width: Some(4) } if name == "index"));
+    assert!(
+        matches!(tokens[4], FormatToken::Variable { ref name, width: Some(4) } if name == "index")
+    );
 }
 
 #[test]

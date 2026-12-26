@@ -487,7 +487,6 @@ pub struct State {
     pub own_session: String,
 }
 
-
 impl ZellijPlugin for State {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
         // Parse style configuration
@@ -1241,4 +1240,3 @@ pub fn truncate_string(s: &str, max_width: usize) -> String {
     }
     truncated
 }
-

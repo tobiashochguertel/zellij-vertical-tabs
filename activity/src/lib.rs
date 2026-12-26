@@ -149,7 +149,8 @@ mod tests {
 
     #[test]
     fn parses_pane_id_when_present() {
-        let payload = r#"{"zsession":"sessA","name":"login-fix","pane_id":7,"subagents":{},"todos":[]}"#;
+        let payload =
+            r#"{"zsession":"sessA","name":"login-fix","pane_id":7,"subagents":{},"todos":[]}"#;
         let (_, _, pane_id, _) = parse_activity(payload).unwrap();
         assert_eq!(pane_id, Some(7));
     }
