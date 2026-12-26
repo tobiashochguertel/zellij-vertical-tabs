@@ -55,6 +55,22 @@ git checkout main && git merge upstream/master
 
 Fork changes are additive; resolve conflicts by keeping both feature sets.
 
+## Releasing
+
+Automated via **release-plz** (`release-plz.toml` +
+`.github/workflows/release-plz.yml`):
+
+1. release-plz keeps a `release-plz-*` PR open on `main` — version bump
+   (from conventional commits) + `CHANGELOG.md`. Merge it like any PR.
+2. On merge it pushes tag `v*` → `build.yml` builds the wasm and creates
+   the GitHub Release — draft by default, immediate publish when repo
+   variable `AUTO_PUBLISH=true` (Actions > Variables).
+
+One manual setup step: create a fine-grained PAT (contents + pull-requests:
+write, this repo only) and store it as Actions secret `RELEASE_PLZ_TOKEN`.
+Tags pushed by the default `GITHUB_TOKEN` do not trigger other workflows,
+so without it the release PR works but the tag won't start the build job.
+
 ## Local toolchain caveat
 
 Homebrew `rust`/`rustup` formulae are **forbidden** on this machine (see

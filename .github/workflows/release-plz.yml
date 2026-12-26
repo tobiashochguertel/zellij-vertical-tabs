@@ -1,0 +1,39 @@
+name: Release-plz
+
+permissions:
+  contents: write
+  pull-requests: write
+
+on:
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+jobs:
+  release-plz:
+    name: Release PR + tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # release-plz computes versions from conventional commits —
+          # it needs the full history.
+          fetch-depth: 0
+
+      - name: Install mise + tools (mise.toml)
+        uses: jdx/mise-action@v2
+
+      # Opens/updates the release-plz PR; on the push that merges it,
+      # pushes the v* tag. build.yml's tag job then builds the wasm and
+      # creates the GitHub Release.
+      #
+      # NOTE: tags pushed with the default GITHUB_TOKEN do NOT trigger
+      # other workflows, so this wants a PAT secret:
+      #   Settings > Secrets > Actions > RELEASE_PLZ_TOKEN
+      #   (contents + pull-requests write on this repo)
+      # GITHUB_TOKEN is the fallback — the release PR still opens, but
+      # the tag push won't cascade into the build+release job.
+      - name: Run release-plz
+        uses: MarcoIeni/release-plz-action@v0.5
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN || secrets.GITHUB_TOKEN }}

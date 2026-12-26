@@ -1,0 +1,16 @@
+# release-plz: version bump + changelog PRs from conventional commits.
+# https://release-plz.dev/docs/config
+
+[workspace]
+# Zellij plugin distributed via GitHub releases — never published to crates.io.
+publish = false
+# release-plz owns only the release PR and the v* tag; the GitHub Release
+# (with the wasm artifact) is created by .github/workflows/build.yml on the
+# tag push, honoring the AUTO_PUBLISH repo variable.
+git_release_enable = false
+git_tag_name = "v{{ version }}"
+
+# Internal helper crate — not released independently.
+[[package]]
+name = "activity"
+release = false
