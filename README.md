@@ -55,7 +55,7 @@ If the permissions popup doesn't seem responsive, you can write to the permissio
 
 ### Download from Releases
 
-1. Download `zellij-vertical-tabs-and-panes.wasm` from the [latest release](https://github.com/kjaymiller/zellij-vertical-tabs-and-panes/releases/latest)
+1. Download `zellij-vertical-tabs-and-panes.wasm` from the [latest release](https://github.com/tobiashochguertel/zellij-vertical-tabs/releases/latest)
 
 2. Copy it to your zellij plugins directory:
    ```bash
@@ -69,8 +69,8 @@ The repo ships a Makefile that builds the plugin, installs it into `~/.config/ze
 
 ```bash
 rustup target add wasm32-wasip1   # one-time
-git clone https://github.com/kjaymiller/zellij-vertical-tabs-and-panes.git
-cd zellij-vertical-tabs-and-panes
+git clone https://github.com/tobiashochguertel/zellij-vertical-tabs.git
+cd zellij-vertical-tabs
 make install
 ```
 

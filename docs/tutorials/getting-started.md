@@ -18,7 +18,7 @@ You have two options. Either is fine for this tutorial.
 ```bash
 mkdir -p ~/.config/zellij/plugins
 # Download the latest zellij-vertical-tabs-and-panes.wasm from
-# https://github.com/kjaymiller/zellij-vertical-tabs-and-panes/releases/latest
+# https://github.com/tobiashochguertel/zellij-vertical-tabs/releases/latest
 # then move it into the plugins directory:
 mv ~/Downloads/zellij-vertical-tabs-and-panes.wasm ~/.config/zellij/plugins/
 ```
@@ -27,8 +27,8 @@ mv ~/Downloads/zellij-vertical-tabs-and-panes.wasm ~/.config/zellij/plugins/
 
 ```bash
 rustup target add wasm32-wasip1
-git clone https://github.com/kjaymiller/zellij-vertical-tabs-and-panes.git
-cd zellij-vertical-tabs-and-panes
+git clone https://github.com/tobiashochguertel/zellij-vertical-tabs.git
+cd zellij-vertical-tabs
 cargo build --release --target wasm32-wasip1
 mkdir -p ~/.config/zellij/plugins
 cp target/wasm32-wasip1/release/zellij-vertical-tabs-and-panes.wasm ~/.config/zellij/plugins/

@@ -1,6 +1,6 @@
 # Build from source
 
-Use this when you want to track `master`, hack on the plugin, or build for an architecture without a published artifact.
+Use this when you want to track the fork's `main` branch, hack on the plugin, or build for an architecture without a published artifact.
 
 ## Prerequisites
 
@@ -14,8 +14,8 @@ Use this when you want to track `master`, hack on the plugin, or build for an ar
 ## Steps
 
 ```bash
-git clone https://github.com/kjaymiller/zellij-vertical-tabs-and-panes.git
-cd zellij-vertical-tabs-and-panes
+git clone https://github.com/tobiashochguertel/zellij-vertical-tabs.git
+cd zellij-vertical-tabs
 cargo build --release --target wasm32-wasip1
 ```
 
@@ -38,4 +38,4 @@ Zellij caches plugins by path. After rebuilding, replace the file in the plugins
 
 ## Why a git dependency on `zellij-tile`?
 
-`Cargo.toml` pulls `zellij-tile` from `zellij-org/zellij` `main` rather than crates.io because the plugin uses `unbold_all()`, which is only on `main` at the time of writing. If you pin to a published `zellij-tile` version, you will need to remove that call. See [Cargo.toml](../../Cargo.toml).
+`Cargo.toml` pins `zellij-tile` to a specific `zellij-org/zellij` commit rather than tracking `main`. The pin keeps builds reproducible and avoids schema drift from zellij `main`; it was chosen to include `unbold_all()`, which was not available in the crates.io release when the dependency was introduced. See [Cargo.toml](../../Cargo.toml).

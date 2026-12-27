@@ -4,7 +4,7 @@ Use this when you want a pre-built `.wasm` and do not want to set up a Rust tool
 
 ## Steps
 
-1. Open the [latest release](https://github.com/kjaymiller/zellij-vertical-tabs-and-panes/releases/latest).
+1. Open the [latest release](https://github.com/tobiashochguertel/zellij-vertical-tabs/releases/latest).
 2. Download `zellij-vertical-tabs-and-panes.wasm`.
 3. Move it into your zellij plugins directory:
 
