@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/tobiashochguertel/zellij-vertical-tabs/compare/v0.1.1...v0.1.2) - 2026-12-27
+
+### Fixed
+
+- *(docs)* point installation metadata at the fork ([#29](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/29))
+
 ## [0.1.1](https://github.com/tobiashochguertel/zellij-vertical-tabs/releases/tag/v0.1.1) - 2026-12-27
 
 First public fork release. The prepared `v0.1.0` release was intentionally
