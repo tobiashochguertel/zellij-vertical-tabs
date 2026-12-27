@@ -74,13 +74,13 @@ do **not** introduce a fork-specific tag prefix. Handle collisions by version
 selection instead:
 
 - Do not publish the existing `v0.1.0` draft release. Upstream already owns a
-  `v0.1.0` tag and release, so this fork's first published release must not
-  reuse that version.
-- The first published fork release should be `v0.1.1` or the next higher
-  version that release-plz derives from conventional commits.
-- Stay below `1.0.0` until there is an explicit stability decision. Until
-  then, do not use breaking-change conventional-commit markers (`!` or
-  `BREAKING CHANGE`) that would make release-plz propose a major version.
+  `v0.1.0` tag and release. The fork's own `v0.1.0` git tag is an accidental
+  bootstrap artifact, but the public fork release line starts at `v0.1.1`.
+- Stay below `1.0.0` until there is an explicit stability decision.
+  release-plz's default `0.x` version rules already do this: `fix:` and
+  `feat:` commits produce patch bumps, while breaking-change commits produce
+  minor bumps (for example `0.1.x` to `0.2.0`), not `1.0.0`. Do not add a
+  custom major-increment rule before making that stability decision.
 - Before merging a release PR, compare the proposed tag with upstream's tags
   (`git ls-remote --tags upstream`). If upstream already owns that version,
   skip it and choose the next free patch/minor version instead of retagging
@@ -92,11 +92,18 @@ selection instead:
 Automated via **release-plz** (`release-plz.toml` +
 `.github/workflows/release-plz.yml`):
 
-1. release-plz keeps a `release-plz-*` PR open on `main` — version bump
+1. `git_only = true` makes release-plz compare git tags rather than crates.io;
+   this plugin is distributed through GitHub Releases only.
+2. release-plz keeps a `release-plz-*` PR open on `main` — version bump
    (from conventional commits) + `CHANGELOG.md`. Merge it like any PR.
-2. On merge it pushes tag `v*` → `build.yml` builds the wasm and creates
+3. On merge it pushes tag `v*` → `build.yml` builds the wasm and creates
    the GitHub Release — draft by default, immediate publish when repo
    variable `AUTO_PUBLISH=true` (Actions > Variables).
+
+`v0.1.1` is a deliberate one-time bootstrap because the accidental fork
+`v0.1.0` tag made release-plz treat the initial feature set as released.
+After that tag exists, future versions should again be derived from
+conventional commits since the latest fork tag.
 
 One manual setup step: create a fine-grained PAT (contents + pull-requests:
 write, this repo only) and store it as Actions secret `RELEASE_PLZ_TOKEN`.

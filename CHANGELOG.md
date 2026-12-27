@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.0](https://github.com/tobiashochguertel/zellij-vertical-tabs/releases/tag/v0.1.0) - 2026-12-26
+## [0.1.1](https://github.com/tobiashochguertel/zellij-vertical-tabs/releases/tag/v0.1.1) - 2026-12-27
+
+First public fork release. The prepared `v0.1.0` release was intentionally
+left unpublished because upstream already owns an unrelated `v0.1.0` release.
 
 ### Added
 
@@ -19,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- *(release)* use git tags instead of a cargo registry for release state ([#34](https://github.com/tobiashochguertel/zellij-vertical-tabs/issues/34))
+- *(release)* provision the wasm target for semver checks in the release workflow ([#34](https://github.com/tobiashochguertel/zellij-vertical-tabs/issues/34))
 - *(mise)* poll origin/main after PR merge — the merge commit lags the API ([#2](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/2))
 - *(mise)* merge.sh -R flag (fork PR base) + keyring token fallback ([#2](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/2))
 - isolate mise 'try' task in .try/ config dir
