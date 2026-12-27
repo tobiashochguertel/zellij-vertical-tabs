@@ -3,6 +3,8 @@
 
 [workspace]
 # Zellij plugin distributed via GitHub releases — never published to crates.io.
+# Determine what has been released from git tags, not from a cargo registry.
+git_only = true
 publish = false
 # release-plz owns only the release PR and the v* tag; the GitHub Release
 # (with the wasm artifact) is created by .github/workflows/build.yml on the
