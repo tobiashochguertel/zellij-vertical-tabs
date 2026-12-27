@@ -23,6 +23,7 @@ left unpublished because upstream already owns an unrelated `v0.1.0` release.
 ### Fixed
 
 - *(release)* use git tags instead of a cargo registry for release state ([#34](https://github.com/tobiashochguertel/zellij-vertical-tabs/issues/34))
+- *(release)* provision the wasm target for semver checks in the release workflow ([#34](https://github.com/tobiashochguertel/zellij-vertical-tabs/issues/34))
 - *(mise)* poll origin/main after PR merge — the merge commit lags the API ([#2](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/2))
 - *(mise)* merge.sh -R flag (fork PR base) + keyring token fallback ([#2](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/2))
 - isolate mise 'try' task in .try/ config dir

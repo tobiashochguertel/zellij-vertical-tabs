@@ -23,6 +23,11 @@ jobs:
       - name: Install mise + tools (mise.toml)
         uses: jdx/mise-action@v2
 
+      # cargo-semver-checks builds rustdoc using .cargo/config.toml, which
+      # selects wasm32-wasip1 in this repository.
+      - name: Provision toolchain
+        run: mise run setup
+
       # Opens/updates the release-plz PR; on the push that merges it,
       # pushes the v* tag. build.yml's tag job then builds the wasm and
       # creates the GitHub Release.
