@@ -30,7 +30,7 @@ Horizontal tab bars become hard to read when you have many tabs - names get trun
 
 ## Requirements
 
-- [Zellij](https://zellij.dev/) v0.40.0 or later
+- [Zellij](https://zellij.dev/) v0.46.0 or later (the plugin uses zellij's shared-plugin API)
 - [Rust](https://rustup.rs/) toolchain (for building from source)
 
 ## Permissions

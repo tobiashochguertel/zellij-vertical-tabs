@@ -17,11 +17,9 @@
 //! Run via `mise run e2e` (builds the wasm first, runs serially). Each
 //! test self-skips when tmux/zellij/wasm are missing.
 //!
-//! NOT covered: mouse click-to-switch (`switch_tab_to` via MouseInput) —
-//! tmux `send-keys` cannot inject mouse coordinates headless, and the
-//! plugin's pipe handler exposes no switch message. Manual verification
-//! only. The equivalent state transition is covered via `go-to-tab`.
-//! See https://github.com/tobiashochguertel/zellij-vertical-tabs/issues/10
+//! Mouse input is covered by writing SGR mouse sequences into zellij's
+//! stdin with `tmux send-keys -H`. This bypasses tmux's own mouse handling
+//! and arrives at the zellij client exactly as terminal mouse input.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -138,6 +136,24 @@ impl ZellijSession {
         cmd.output()
     }
 
+    /// Run a zellij action against this test session from outside the
+    /// session. This avoids depending on which tab/shell currently has focus.
+    fn action(&self, args: &[&str]) -> bool {
+        let cwd = std::env::current_dir().unwrap().display().to_string();
+        let config_dir = format!("{cwd}/{SANDBOX}");
+        Command::new("zellij")
+            .env_remove("ZELLIJ")
+            .arg("--config-dir")
+            .arg(config_dir)
+            .arg("--session")
+            .arg(&self.session)
+            .arg("action")
+            .args(args)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+
     fn capture(&self) -> String {
         self.tmux(&["capture-pane", "-p", "-t", &self.session])
             .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
@@ -159,6 +175,25 @@ impl ZellijSession {
 
     fn send_str(&self, s: &str) {
         self.send(&["-l", s]);
+    }
+
+    /// Inject one SGR mouse sequence into zellij's stdin. Coordinates are
+    /// terminal-style 1-based column/row positions.
+    fn send_sgr_mouse(&self, sequence: String) {
+        let encoded: Vec<String> = sequence.bytes().map(|byte| format!("{byte:02x}")).collect();
+        let mut args = vec!["send-keys", "-t", &self.session, "-H"];
+        args.extend(encoded.iter().map(String::as_str));
+        let _ = self.tmux(&args);
+    }
+
+    /// Inject an SGR left-click press/release pair.
+    fn click(&self, col: u16, row: u16) {
+        self.send_sgr_mouse(format!("\u{1b}[<0;{col};{row}M\u{1b}[<0;{col};{row}m"));
+    }
+
+    /// Inject an SGR scroll event in the sidebar.
+    fn scroll(&self, button: u16, col: u16, row: u16) {
+        self.send_sgr_mouse(format!("\u{1b}[<{button};{col};{row}M"));
     }
 
     /// Type a command into the session's shell pane and press Enter.
@@ -237,6 +272,32 @@ impl ZellijSession {
         false
     }
 
+    fn detach_client(&self) {
+        let _ = self.tmux(&["kill-session", "-t", &self.session]);
+        sleep(Duration::from_millis(500));
+    }
+
+    fn reattach(&self, height: u16) -> bool {
+        let cwd = std::env::current_dir().unwrap().display().to_string();
+        let zellij = format!(
+            "env -u ZELLIJ zellij --config-dir '{cwd}/{SANDBOX}' attach '{}'",
+            self.session
+        );
+        self.tmux(&[
+            "new-session",
+            "-d",
+            "-x",
+            "200",
+            "-y",
+            &height.to_string(),
+            "-s",
+            &self.session,
+            &zellij,
+        ])
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+    }
+
     fn alive(&self) -> bool {
         self.tmux(&["has-session", "-t", &self.session])
             .map(|o| o.status.success())
@@ -259,6 +320,26 @@ impl Drop for ZellijSession {
 /// The sidebar rendered with an active tab and its `show_panes` row.
 fn sidebar_up(z: &ZellijSession) -> bool {
     z.wait_for("└", LOAD_TIMEOUT)
+}
+
+fn sidebar_tab_row_count(screen: &str) -> usize {
+    screen
+        .lines()
+        .filter(|line| {
+            if line.starts_with('▶') {
+                return true;
+            }
+            line.chars()
+                .next()
+                .map(|c| c.is_ascii_digit())
+                .unwrap_or(false)
+                && line
+                    .split_whitespace()
+                    .next()
+                    .and_then(|token| token.parse::<usize>().ok())
+                    .is_some()
+        })
+        .count()
 }
 
 // --- scenarios (issue #10) -------------------------------------------------
@@ -325,6 +406,47 @@ fn switching_tabs_moves_active_marker() {
     assert!(
         z.wait_for("▶ 1 first", Duration::from_secs(15)),
         "active marker did not move to tab 1:\n{}",
+        z.capture()
+    );
+}
+
+#[test]
+#[ignore = "spawns a real zellij session — run via `mise run e2e`"]
+fn mouse_click_and_scroll_switch_tabs() {
+    let Some(z) = ZellijSession::spawn(50) else {
+        return;
+    };
+    assert!(sidebar_up(&z), "sidebar never rendered:\n{}", z.capture());
+
+    z.run_cmd("zellij action rename-tab first");
+    z.run_cmd("zellij action new-tab");
+    z.run_cmd("zellij action go-to-tab 1");
+    assert!(
+        z.wait_for("▶ 1 first", Duration::from_secs(15)),
+        "active marker did not return to tab 1:\n{}",
+        z.capture()
+    );
+
+    // With the first tab active the sidebar rows are: tab 1, its pane row,
+    // then tab 2. A click on column 2/row 3 must hit the tab-2 row target.
+    z.click(2, 3);
+    assert!(
+        z.wait_for("▶ 2", Duration::from_secs(10)),
+        "mouse click did not switch to tab 2:\n{}",
+        z.capture()
+    );
+
+    // SGR button 64 is wheel-up; button 65 is wheel-down.
+    z.scroll(64, 2, 1);
+    assert!(
+        z.wait_for("▶ 1 first", Duration::from_secs(10)),
+        "mouse scroll-up did not switch back to tab 1:\n{}",
+        z.capture()
+    );
+    z.scroll(65, 2, 1);
+    assert!(
+        z.wait_for("▶ 2", Duration::from_secs(10)),
+        "mouse scroll-down did not switch to tab 2:\n{}",
         z.capture()
     );
 }
@@ -487,7 +609,10 @@ fn overflow_indicators_appear_when_tabs_exceed_viewport() {
     // Fourteen tabs cannot fit in ~11 usable sidebar rows. The new tabs
     // land focused at the end, so the hidden rows are *above* the viewport:
     // overflow_above renders as "  ^ +<count>".
-    z.run_cmd("for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do zellij action new-tab; sleep 0.3; done");
+    for _ in 0..13 {
+        assert!(z.action(&["new-tab"]), "failed to create overflow tab");
+        sleep(Duration::from_millis(100));
+    }
     assert!(
         z.wait_for("^ +", Duration::from_secs(60)),
         "overflow_above indicator '^ +' never rendered:\n{}",
@@ -496,7 +621,7 @@ fn overflow_indicators_appear_when_tabs_exceed_viewport() {
 
     // Jump back to tab 1: the list scrolls so the active row stays visible
     // and the hidden rows are now below → overflow_below "  v +<count>".
-    z.run_cmd("zellij action go-to-tab 1");
+    assert!(z.action(&["go-to-tab", "1"]), "failed to activate tab 1");
     assert!(
         z.wait_for("v +", Duration::from_secs(15)),
         "overflow_below indicator 'v +' never rendered:\n{}",
@@ -573,6 +698,79 @@ fn custom_format_applies_accent_color_to_active_row() {
     assert!(
         z.wait_for("⇄", Duration::from_secs(10)),
         "configured indicator_sync '⇄' never rendered:\n{}",
+        z.capture()
+    );
+}
+
+#[test]
+#[ignore = "spawns a real zellij session — run via `mise run e2e`"]
+fn reattach_restores_sidebar_in_many_tab_session() {
+    let Some(z) = ZellijSession::spawn(50) else {
+        return;
+    };
+    assert!(sidebar_up(&z), "sidebar never rendered:\n{}", z.capture());
+
+    for _ in 0..26 {
+        assert!(z.action(&["new-tab"]), "failed to create reattach test tab");
+        sleep(Duration::from_millis(100));
+    }
+    let mut rows = 0;
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(60) {
+        rows = sidebar_tab_row_count(&z.capture());
+        if rows == 27 {
+            break;
+        }
+        sleep(POLL);
+    }
+    assert_eq!(
+        rows,
+        27,
+        "expected 27 sidebar tab rows before detaching:\n{}",
+        z.capture()
+    );
+
+    assert!(z.action(&["go-to-tab", "1"]), "failed to activate tab 1");
+    assert!(
+        z.wait_for("▶ 1", Duration::from_secs(15)),
+        "active marker did not return to tab 1 before detach:\n{}",
+        z.capture()
+    );
+
+    z.detach_client();
+    assert!(z.reattach(50), "failed to reattach tmux/zellij client");
+
+    assert!(
+        z.wait_for("└", Duration::from_secs(20)),
+        "pane rows did not render after reattach:\n{}",
+        z.capture()
+    );
+    rows = sidebar_tab_row_count(&z.capture());
+    assert_eq!(
+        rows,
+        27,
+        "expected 27 sidebar tab rows after reattach:\n{}",
+        z.capture()
+    );
+    assert!(
+        !z.capture().contains("ERROR IN PLUGIN"),
+        "plugin error rendered after reattach:\n{}",
+        z.capture()
+    );
+
+    // The original failure was interaction-dependent, so rendering alone is
+    // not enough: a click and a scroll must still reach the correct row
+    // targets after the reattach.
+    z.click(2, 3);
+    assert!(
+        z.wait_for("▶ 2", Duration::from_secs(10)),
+        "mouse click did not switch to tab 2 after reattach:\n{}",
+        z.capture()
+    );
+    z.scroll(64, 2, 1);
+    assert!(
+        z.wait_for("▶ 1", Duration::from_secs(10)),
+        "mouse scroll-up did not switch back to tab 1 after reattach:\n{}",
         z.capture()
     );
 }
