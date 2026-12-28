@@ -443,6 +443,20 @@ The plugin renders the most recent payload received for a given `(zsession, pane
 
 This is a known limitation. When a new tab is created, zellij sends the PaneUpdate event before the shell has set the terminal title via ANSI escape sequences. The plugin will show "..." until the title is available (usually after switching tabs or creating another tab).
 
+### New tabs show duplicated sidebar rows
+
+When zellij runs inside another terminal multiplexer, zellij panes can inherit the outer `TMUX` and `TMUX_PANE` environment variables. A z4h/p10k shell configured with `prompt-at-bottom` treats those variables as meaning the pane itself is a tmux pane, captures the **outer** tmux screen, and restores that screen inside the zellij terminal pane. The result looks like a shifted copy of the sidebar inside the terminal pane. This is not specific to this plugin; the same artifact can be reproduced with zellij's built-in `strider` plugin pane.
+
+Unset the outer tmux variables before z4h initializes, usually at the top of `~/.zshenv`:
+
+```zsh
+if [[ -n ${ZELLIJ-} ]]; then
+    unset TMUX TMUX_PANE
+fi
+```
+
+Alternatively use a small `default_shell` wrapper that starts zsh with `env -u TMUX -u TMUX_PANE`. This disables z4h's tmux screen save/restore inside zellij panes, where it cannot capture the correct pane anyway.
+
 ## Documentation
 
 Full docs (Diátaxis-organized) live under [`docs/`](docs/):
