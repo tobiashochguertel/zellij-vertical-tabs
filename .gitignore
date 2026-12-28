@@ -1,3 +1,4 @@
 target
 .try/
 .devin/
+.e2e/

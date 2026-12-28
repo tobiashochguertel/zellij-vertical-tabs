@@ -567,9 +567,21 @@ pub struct SharedState {
     pub slots: BTreeMap<SlotId, SharedSlotState>,
     pub slot_frames: BTreeMap<(SlotId, ClientId), SlotFrameState>,
     pub permissions_granted: bool,
+    pub permissions_requested: bool,
     pub pending_events: Vec<(Event, EventContext)>,
     pub client_seed: State,
 }
+
+#[cfg(target_arch = "wasm32")]
+fn request_permissions_host() {
+    request_permission(&[
+        PermissionType::ReadApplicationState,
+        PermissionType::ChangeApplicationState,
+    ]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn request_permissions_host() {}
 
 #[cfg(target_arch = "wasm32")]
 fn set_selectable_slot_host(slot_id: SlotId, selectable: bool) -> Result<(), String> {
@@ -644,6 +656,11 @@ impl SharedState {
         for state in self.clients.values_mut() {
             state.permissions_granted = true;
         }
+        for (slot_id, slot) in &self.slots {
+            if !slot.is_selectable {
+                let _ = set_selectable_slot_host(*slot_id, false);
+            }
+        }
 
         let pending_events = std::mem::take(&mut self.pending_events);
         let mut render = RenderResponse::Nothing;
@@ -696,11 +713,6 @@ impl SharedState {
 
 impl ZellijSharedPlugin for SharedState {
     fn load(&mut self, _configuration: BTreeMap<String, String>) {
-        request_permission(&[
-            PermissionType::ReadApplicationState,
-            PermissionType::ChangeApplicationState,
-        ]);
-
         subscribe(&[
             EventType::TabUpdate,
             EventType::PaneUpdate,
@@ -714,8 +726,9 @@ impl ZellijSharedPlugin for SharedState {
     fn slot_added(&mut self, slot: Slot) {
         let mut style = StyleConfig::default();
         apply_style_configuration(&mut style, &slot.configuration);
-        if slot.kind == SlotKind::Pane {
-            set_selectable(false);
+        if slot.kind == SlotKind::Pane && !self.permissions_requested {
+            self.permissions_requested = true;
+            request_permissions_host();
         }
         self.slots.insert(
             slot.id,

@@ -52,6 +52,11 @@ description = "Run e2e tests: real zellij session in tmux driving the built wasm
 depends = ["build"]
 run = "scripts/e2e.sh"
 
+[tasks.e2e-matrix]
+description = "Run the bounded zellij-version/install compatibility matrix (downloads pinned zellij-no-web binaries)"
+depends = ["build"]
+run = "scripts/e2e-matrix.sh"
+
 [tasks.merge]
 description = "Merge a feature branch into the default branch (--no-ff), push both, and switch back to the feature branch (see AGENTS.md: branch first, then merge)"
 usage = 'arg "<branch>"'

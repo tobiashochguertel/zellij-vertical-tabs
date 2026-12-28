@@ -11,8 +11,8 @@
 //! Input goes through `tmux send-keys`; screen assertions read
 //! `tmux capture-pane -p`. Zellij itself is driven with `zellij action`
 //! commands typed into the session's shell pane (deterministic — no
-//! keybind guessing). The plugin permission prompt is auto-granted by
-//! focusing the plugin pane (`Alt+Left`) and sending `y`.
+//! keybind guessing). Visible plugin permission prompts are auto-granted
+//! by sending `y`.
 //!
 //! Run via `mise run e2e` (builds the wasm first, runs serially). Each
 //! test self-skips when tmux/zellij/wasm are missing.
@@ -28,23 +28,90 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const WASM: &str = "target/wasm32-wasip1/release/zellij-vertical-tabs-and-panes.wasm";
-const SANDBOX: &str = "target/e2e/zellij";
+const SANDBOX: &str = ".e2e/zellij";
 const TMUX_CONF: &str = "tests/fixtures/tmux.conf";
 const ZELLIJ_CONF: &str = "tests/fixtures/zellij/config.kdl";
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(400);
 
+#[derive(Clone, Copy)]
+enum StartMode {
+    /// Preserve the original harness behavior: create the session through
+    /// `attach -c`, then override its layout with `options --default-layout`.
+    AttachWithLayoutOption,
+    /// Start a detached session with an explicit `--new-session-with-layout`,
+    /// then attach the tmux-hosted client to it.
+    ExplicitLayout,
+    /// Put `default_layout "vertical-tabs-left"` in the sandbox config and
+    /// create the session with a plain `attach -c`.
+    ConfigDefaultLayout,
+}
+
+#[derive(Clone, Copy)]
+enum PermissionMode {
+    /// Fresh HOME: the plugin must show its permission prompt.
+    Prompt,
+    /// Fresh HOME with a pre-seeded permissions.kdl for the sandbox plugin.
+    Pregranted,
+}
+
+#[derive(Clone, Copy)]
+struct SpawnOptions {
+    start_mode: StartMode,
+    permission_mode: PermissionMode,
+    isolated_home: bool,
+}
+
+impl Default for SpawnOptions {
+    fn default() -> Self {
+        Self {
+            start_mode: StartMode::AttachWithLayoutOption,
+            permission_mode: PermissionMode::Prompt,
+            isolated_home: false,
+        }
+    }
+}
+
 struct ZellijSession {
     socket: String,
     session: String,
-    /// True while the plugin pane (left sidebar) has focus.
-    plugin_focused: Cell<bool>,
+    zellij_bin: String,
+    home_dir: Option<String>,
+    /// Whether wait_for/wait_gone may answer the plugin permission prompt.
+    auto_grant: Cell<bool>,
+    /// Whether the permission prompt already owns keyboard focus.
+    permission_prompt_focused: bool,
+    permission_focus_sent: Cell<bool>,
+}
+
+fn shq(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
 impl ZellijSession {
     /// Spawn zellij inside a detached tmux session on a private socket.
     /// Returns `None` (test skips) if prerequisites are missing.
     fn spawn(height: u16) -> Option<Self> {
+        Self::spawn_with_options(height, SpawnOptions::default())
+    }
+
+    fn spawn_compat(
+        height: u16,
+        start_mode: StartMode,
+        permission_mode: PermissionMode,
+    ) -> Option<Self> {
+        Self::spawn_with_options(
+            height,
+            SpawnOptions {
+                start_mode,
+                permission_mode,
+                isolated_home: true,
+            },
+        )
+    }
+
+    fn spawn_with_options(height: u16, options: SpawnOptions) -> Option<Self> {
+        let zellij_bin = std::env::var("ZVT_ZELLIJ_BIN").unwrap_or_else(|_| "zellij".to_string());
         for (probe, what) in [
             (
                 WASM,
@@ -59,11 +126,13 @@ impl ZellijSession {
                 return None;
             }
         }
-        for bin in ["tmux", "zellij"] {
-            if Command::new(bin).arg("--version").output().is_err() {
-                eprintln!("e2e skipped: {bin} not on PATH");
-                return None;
-            }
+        if Command::new("tmux").arg("-V").output().is_err() {
+            eprintln!("e2e skipped: tmux not on PATH");
+            return None;
+        }
+        if Command::new(&zellij_bin).arg("--version").output().is_err() {
+            eprintln!("e2e skipped: zellij binary not executable: {zellij_bin}");
+            return None;
         }
 
         // Unique per test within one cargo run — if a crashed test leaves a
@@ -85,28 +154,117 @@ impl ZellijSession {
             .args([ZELLIJ_CONF, &format!("{SANDBOX}/config.kdl")])
             .status()
             .ok()?;
+        if options.isolated_home || matches!(options.start_mode, StartMode::ConfigDefaultLayout) {
+            let config_path = format!("{SANDBOX}/config.kdl");
+            let mut config = std::fs::read_to_string(&config_path).ok()?;
+            if options.isolated_home {
+                config.push_str("\nshow_setup_screen false\nshow_release_notes false\n");
+            }
+            if matches!(options.start_mode, StartMode::ConfigDefaultLayout) {
+                config.push_str("default_layout \"vertical-tabs-left\"\n");
+            }
+            std::fs::write(&config_path, config).ok()?;
+        }
         let wasm_dst = format!("{SANDBOX}/plugins/zellij-vertical-tabs-and-panes.wasm");
         Command::new("cp").args([WASM, &wasm_dst]).status().ok()?;
         let plugin_url = format!("file:{wasm_dst}");
-        let layout = std::fs::read_to_string("examples/vertical-tabs-left.kdl")
+        let mut layout = std::fs::read_to_string("examples/vertical-tabs-left.kdl")
             .ok()?
             .replace(
                 "file:~/.config/zellij/plugins/zellij-vertical-tabs-and-panes.wasm",
                 &plugin_url,
             );
+        if matches!(options.start_mode, StartMode::ExplicitLayout)
+            && matches!(options.permission_mode, PermissionMode::Prompt)
+        {
+            // Zellij renders `Allow? (y/n)` only while the requesting plugin
+            // pane has focus. The plugin later marks its pane non-selectable,
+            // so an explicitly focused layout is the only reliable prompt
+            // path for this compatibility cell.
+            layout = layout.replace(
+                "pane size=18 borderless=true {",
+                "pane size=18 borderless=true focus=true {",
+            );
+        }
         std::fs::write(format!("{SANDBOX}/layouts/vertical-tabs-left.kdl"), layout).ok()?;
 
         let cwd = std::env::current_dir().unwrap().display().to_string();
-        // `attach -c` creates a session with a deterministic name (plain
-        // `--session` only attaches to existing ones) so pipe payloads can
-        // carry a matching `zsession` for activity-key matching.
-        let zellij = format!(
-            "env -u ZELLIJ zellij --config-dir '{cwd}/{SANDBOX}' attach -c '{session}' options --default-layout vertical-tabs-left"
-        );
+        let home_dir = options
+            .isolated_home
+            .then(|| format!("{cwd}/.e2e/homes/{session}"));
+        if let Some(home) = &home_dir {
+            std::fs::create_dir_all(home).ok()?;
+        }
+        if matches!(options.permission_mode, PermissionMode::Pregranted) {
+            let home = home_dir.as_ref()?;
+            let permissions = format!(
+                "\"{}\" {{\n    ReadApplicationState\n    ChangeApplicationState\n}}\n",
+                wasm_dst
+            );
+            for permissions_path in [
+                format!("{home}/Library/Caches/org.Zellij-Contributors.Zellij/permissions.kdl"),
+                format!("{home}/.cache/zellij/permissions.kdl"),
+                format!("{home}/.cache/org.Zellij-Contributors.Zellij/permissions.kdl"),
+            ] {
+                if let Some(parent) = PathBuf::from(&permissions_path)
+                    .parent()
+                    .map(|path| path.to_path_buf())
+                {
+                    std::fs::create_dir_all(parent).ok()?;
+                    std::fs::write(permissions_path, &permissions).ok()?;
+                }
+            }
+        }
+
+        let env_assignments = home_dir
+            .as_ref()
+            .map(|home| {
+                format!(
+                    " HOME={} XDG_CACHE_HOME={}",
+                    shq(home),
+                    shq(&format!("{home}/.cache"))
+                )
+            })
+            .unwrap_or_default();
+        let env_prefix = format!("env -u ZELLIJ{env_assignments}");
+        let config_dir = format!("{cwd}/{SANDBOX}");
+        let zellij = match options.start_mode {
+            // `attach -c` creates a session with a deterministic name (plain
+            // `--session` only attaches to existing ones) so pipe payloads can
+            // carry a matching `zsession` for activity-key matching.
+            StartMode::AttachWithLayoutOption => format!(
+                "{env_prefix} {} --config-dir {} attach -c {} options --default-layout vertical-tabs-left",
+                shq(&zellij_bin),
+                shq(&config_dir),
+                shq(&session)
+            ),
+            StartMode::ConfigDefaultLayout => format!(
+                "{env_prefix} {} --config-dir {} attach -c {}",
+                shq(&zellij_bin),
+                shq(&config_dir),
+                shq(&session)
+            ),
+            // `--new-session-with-layout` creates the detached session, then
+            // `attach` connects the tmux-hosted client to it.
+            StartMode::ExplicitLayout => format!(
+                "{env_prefix} {} --config-dir {} --session {} --new-session-with-layout vertical-tabs-left && {env_prefix} {} --config-dir {} attach {}",
+                shq(&zellij_bin),
+                shq(&config_dir),
+                shq(&session),
+                shq(&zellij_bin),
+                shq(&config_dir),
+                shq(&session)
+            ),
+        };
         let s = Self {
             socket,
             session,
-            plugin_focused: Cell::new(false),
+            zellij_bin,
+            home_dir,
+            auto_grant: Cell::new(matches!(options.permission_mode, PermissionMode::Prompt)),
+            permission_prompt_focused: matches!(options.start_mode, StartMode::ExplicitLayout)
+                && matches!(options.permission_mode, PermissionMode::Prompt),
+            permission_focus_sent: Cell::new(false),
         };
         let ok = s
             .tmux(&[
@@ -136,13 +294,22 @@ impl ZellijSession {
         cmd.output()
     }
 
+    fn zellij_command(&self) -> Command {
+        let mut command = Command::new(&self.zellij_bin);
+        command.env_remove("ZELLIJ");
+        if let Some(home) = &self.home_dir {
+            command.env("HOME", home);
+            command.env("XDG_CACHE_HOME", format!("{home}/.cache"));
+        }
+        command
+    }
+
     /// Run a zellij action against this test session from outside the
     /// session. This avoids depending on which tab/shell currently has focus.
     fn action(&self, args: &[&str]) -> bool {
         let cwd = std::env::current_dir().unwrap().display().to_string();
         let config_dir = format!("{cwd}/{SANDBOX}");
-        Command::new("zellij")
-            .env_remove("ZELLIJ")
+        self.zellij_command()
             .arg("--config-dir")
             .arg(config_dir)
             .arg("--session")
@@ -197,13 +364,7 @@ impl ZellijSession {
     }
 
     /// Type a command into the session's shell pane and press Enter.
-    /// Refocuses the terminal pane first if the plugin pane was focused
-    /// (e.g. to grant the permission prompt).
     fn run_cmd(&self, cmd: &str) {
-        if self.plugin_focused.replace(false) {
-            self.send(&["M-Right"]);
-            sleep(POLL);
-        }
         self.send_str(cmd);
         self.send(&["Enter"]);
         sleep(Duration::from_millis(300));
@@ -211,7 +372,7 @@ impl ZellijSession {
 
     /// Poll the screen until `needle` appears or `timeout` elapses.
     /// Drives past zellij's first-run welcome wizard (Enter = approve),
-    /// grants plugin permission prompts (focus plugin pane → "y"), and
+    /// grants visible plugin permission prompts with "y", and
     /// accepts other y/n confirmations.
     fn wait_for(&self, needle: &str, timeout: Duration) -> bool {
         let start = Instant::now();
@@ -222,13 +383,34 @@ impl ZellijSession {
             }
             if screen.contains("Welcome to Zellij") {
                 self.send(&["Enter"]);
-            } else if screen.to_lowercase().contains("permission") {
-                // The permission prompt renders inside the plugin pane, but
-                // keystrokes go to the *focused* pane — focus it first.
-                self.send(&["M-Left"]);
-                self.plugin_focused.set(true);
-                sleep(Duration::from_millis(300));
+            } else if self.auto_grant.get() && is_permission_prompt(&screen) {
+                if self.permission_prompt_focused || self.permission_focus_sent.get() {
+                    self.send_str("y");
+                } else {
+                    self.permission_focus_sent.set(true);
+                    if !self.action(&["move-focus", "left"]) {
+                        self.send(&["M-Left"]);
+                    }
+                }
+            } else if screen.contains("(y/n)") {
                 self.send_str("y");
+            }
+            sleep(POLL);
+        }
+        false
+    }
+
+    /// Poll until zellij's plugin permission prompt is visible without
+    /// answering it. Used by the compatibility matrix's prompt cell.
+    fn wait_for_permission_prompt(&self, timeout: Duration) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < timeout {
+            let screen = self.capture();
+            if is_permission_prompt(&screen) {
+                return true;
+            }
+            if screen.contains("Welcome to Zellij") {
+                self.send(&["Enter"]);
             } else if screen.contains("(y/n)") {
                 self.send_str("y");
             }
@@ -247,11 +429,15 @@ impl ZellijSession {
             }
             if screen.contains("Welcome to Zellij") {
                 self.send(&["Enter"]);
-            } else if screen.to_lowercase().contains("permission") {
-                self.send(&["M-Left"]);
-                self.plugin_focused.set(true);
-                sleep(Duration::from_millis(300));
-                self.send_str("y");
+            } else if self.auto_grant.get() && is_permission_prompt(&screen) {
+                if self.permission_prompt_focused || self.permission_focus_sent.get() {
+                    self.send_str("y");
+                } else {
+                    self.permission_focus_sent.set(true);
+                    if !self.action(&["move-focus", "left"]) {
+                        self.send(&["M-Left"]);
+                    }
+                }
             } else if screen.contains("(y/n)") {
                 self.send_str("y");
             }
@@ -279,9 +465,23 @@ impl ZellijSession {
 
     fn reattach(&self, height: u16) -> bool {
         let cwd = std::env::current_dir().unwrap().display().to_string();
+        let env_assignments = self
+            .home_dir
+            .as_ref()
+            .map(|home| {
+                format!(
+                    " HOME={} XDG_CACHE_HOME={}",
+                    shq(home),
+                    shq(&format!("{home}/.cache"))
+                )
+            })
+            .unwrap_or_default();
         let zellij = format!(
-            "env -u ZELLIJ zellij --config-dir '{cwd}/{SANDBOX}' attach '{}'",
-            self.session
+            "env -u ZELLIJ{} {} --config-dir {} attach {}",
+            env_assignments,
+            shq(&self.zellij_bin),
+            shq(&format!("{cwd}/{SANDBOX}")),
+            shq(&self.session)
         );
         self.tmux(&[
             "new-session",
@@ -311,10 +511,15 @@ impl Drop for ZellijSession {
         let _ = self.tmux(&["kill-server"]);
         // Killing the tmux session only *detaches* the zellij session — it
         // lingers on the shared zellij server. Delete it by its known name.
-        let _ = Command::new("zellij")
+        let _ = self
+            .zellij_command()
             .args(["delete-session", &self.session, "-f"])
             .status();
     }
+}
+
+fn is_permission_prompt(screen: &str) -> bool {
+    screen.contains("Allow? (y/n)") || screen.to_lowercase().contains("permission")
 }
 
 /// The sidebar rendered with an active tab and its `show_panes` row.
@@ -771,6 +976,80 @@ fn reattach_restores_sidebar_in_many_tab_session() {
     assert!(
         z.wait_for("▶ 1", Duration::from_secs(10)),
         "mouse scroll-up did not switch back to tab 1 after reattach:\n{}",
+        z.capture()
+    );
+}
+
+#[test]
+#[ignore = "compatibility matrix cell — run via `mise run e2e-matrix`"]
+fn compatibility_explicit_layout_permission_prompt() {
+    let Some(z) =
+        ZellijSession::spawn_compat(50, StartMode::ExplicitLayout, PermissionMode::Prompt)
+    else {
+        return;
+    };
+    z.auto_grant.set(false);
+    let version = z
+        .zellij_command()
+        .arg("--version")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    eprintln!("compat cell: binary={version}, start=explicit-layout, permissions=prompt");
+
+    assert!(
+        z.wait_for_permission_prompt(LOAD_TIMEOUT),
+        "permission prompt never appeared:\n{}",
+        z.capture()
+    );
+    z.auto_grant.set(true);
+    assert!(
+        sidebar_up(&z),
+        "sidebar did not render after granting permissions:\n{}",
+        z.capture()
+    );
+
+    assert!(z.action(&["new-tab"]), "failed to create second tab");
+    assert!(
+        z.wait_for("▶ 2", Duration::from_secs(15)),
+        "sidebar did not track the second tab:\n{}",
+        z.capture()
+    );
+}
+
+#[test]
+#[ignore = "compatibility matrix cell — run via `mise run e2e-matrix`"]
+fn compatibility_default_layout_pregranted_permissions() {
+    let Some(z) = ZellijSession::spawn_compat(
+        50,
+        StartMode::ConfigDefaultLayout,
+        PermissionMode::Pregranted,
+    ) else {
+        return;
+    };
+    let version = z
+        .zellij_command()
+        .arg("--version")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .unwrap_or_else(|_| "unknown".to_string());
+    eprintln!("compat cell: binary={version}, start=default-layout, permissions=pregranted");
+
+    assert!(
+        sidebar_up(&z),
+        "sidebar did not render with pregranted permissions:\n{}",
+        z.capture()
+    );
+    assert!(
+        !z.capture().to_lowercase().contains("permission"),
+        "permission prompt appeared despite pregranted permissions:\n{}",
+        z.capture()
+    );
+
+    assert!(z.action(&["new-tab"]), "failed to create second tab");
+    assert!(
+        z.wait_for("▶ 2", Duration::from_secs(15)),
+        "sidebar did not track the second tab:\n{}",
         z.capture()
     );
 }
