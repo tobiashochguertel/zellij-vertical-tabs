@@ -1,6 +1,6 @@
 [package]
 name = "zellij-vertical-tabs-and-panes"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "A vertical tab bar plugin for zellij with optional pane listings under the active tab"
 license = "MIT"

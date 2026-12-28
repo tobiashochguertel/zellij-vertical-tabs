@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/tobiashochguertel/zellij-vertical-tabs/compare/v0.2.0...v0.3.0) - 2026-12-28
+
+### Other
+
+- document z4h nested-tmux sidebar artifact ([#41](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/41))
+- *(e2e)* add pinned zellij compatibility matrix
+- run host tests in GitHub Actions ([#28](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/28))
+
 ## [0.2.0](https://github.com/tobiashochguertel/zellij-vertical-tabs/compare/v0.1.2...v0.2.0) - 2026-12-28
 
 ### Fixed
