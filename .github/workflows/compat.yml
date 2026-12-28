@@ -1,0 +1,54 @@
+name: Compatibility
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  zellij-matrix:
+    name: zellij ${{ matrix.zellij-version }} install smoke
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        zellij-version: ["0.46.1", "0.46.2"]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install mise + tools (mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Provision toolchain
+        run: mise run setup
+
+      - name: Install tmux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux
+
+      - name: Setup cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: compat-${{ matrix.zellij-version }}
+
+      - name: Run compatibility cells
+        env:
+          ZVT_ZELLIJ_VERSIONS: ${{ matrix.zellij-version }}
+        run: mise run e2e-matrix
+
+      - name: Upload compatibility diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compat-${{ matrix.zellij-version }}-diagnostics
+          path: |
+            .e2e/homes
+            .e2e/zellij
+          if-no-files-found: ignore
