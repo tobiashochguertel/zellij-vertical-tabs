@@ -1,0 +1,35 @@
+name: Tests
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Unit + integration tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install mise + tools (mise.toml)
+        uses: jdx/mise-action@v2
+
+      - name: Provision toolchain
+        run: mise run setup
+
+      - name: Setup cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: host-tests
+
+      # Runs the host-target unit and integration tests. The real-zellij
+      # e2e suite is intentionally out of scope here; it needs tmux/zellij
+      # orchestration and is covered by the compatibility-matrix work.
+      - name: Run tests
+        run: mise run test
