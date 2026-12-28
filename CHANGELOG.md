@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/tobiashochguertel/zellij-vertical-tabs/compare/v0.1.2...v0.2.0) - 2026-12-28
+
+### Fixed
+
+- *(plugin)* [**breaking**] migrate to zellij 0.46 shared runtime ([#38](https://github.com/tobiashochguertel/zellij-vertical-tabs/pull/38))
+
 ## [0.1.2](https://github.com/tobiashochguertel/zellij-vertical-tabs/compare/v0.1.1...v0.1.2) - 2026-12-27
 
 ### Fixed
