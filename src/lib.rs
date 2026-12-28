@@ -463,7 +463,69 @@ impl Default for StyleConfig {
     }
 }
 
-#[derive(Clone, Copy)]
+pub fn apply_style_configuration(
+    style: &mut StyleConfig,
+    configuration: &BTreeMap<String, String>,
+) {
+    if let Some(v) = configuration.get("format") {
+        style.format = v.clone();
+    }
+    if let Some(v) = configuration.get("format_active") {
+        style.format_active = v.clone();
+    }
+    if let Some(v) = configuration.get("pane_format") {
+        style.pane_format = v.clone();
+    }
+    if let Some(v) = configuration.get("pane_format_active") {
+        style.pane_format_active = v.clone();
+    }
+    if let Some(v) = configuration.get("show_panes") {
+        style.show_panes = matches!(v.as_str(), "true" | "1" | "yes");
+    }
+    if let Some(v) = configuration.get("show_plugin_panes") {
+        style.show_plugin_panes = matches!(v.as_str(), "true" | "1" | "yes");
+    }
+    if let Some(v) = configuration.get("overflow_above") {
+        style.overflow_above = v.clone();
+    }
+    if let Some(v) = configuration.get("overflow_below") {
+        style.overflow_below = v.clone();
+    }
+    if let Some(v) = configuration.get("indicator_active") {
+        style.indicator_active = v.clone();
+    }
+    if let Some(v) = configuration.get("indicator_fullscreen") {
+        style.indicator_fullscreen = v.clone();
+    }
+    if let Some(v) = configuration.get("indicator_sync") {
+        style.indicator_sync = v.clone();
+    }
+    if let Some(v) = configuration.get("max_name_length")
+        && let Ok(n) = v.parse::<usize>()
+    {
+        style.max_name_length = n;
+    }
+    if let Some(v) = configuration.get("padding_top")
+        && let Ok(n) = v.parse::<usize>()
+    {
+        style.padding_top = n;
+    }
+    if let Some(v) = configuration.get("border") {
+        style.border = v.clone();
+    } else if let Some(v) = configuration.get("border_char") {
+        style.border = v.clone();
+    }
+    if let Some(v) = configuration.get("start_index")
+        && let Ok(n) = v.parse::<usize>()
+    {
+        style.start_index = n;
+    }
+    if let Some(v) = configuration.get("activity_format") {
+        style.activity_format = v.clone();
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowTarget {
     Tab(u32),
     Pane(PaneId, u32),
@@ -471,7 +533,7 @@ pub enum RowTarget {
 
 // ========== PLUGIN STATE ==========
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct State {
     pub tabs: Vec<TabInfo>,
     pub active_tab_idx: usize,
@@ -487,65 +549,289 @@ pub struct State {
     pub own_session: String,
 }
 
-impl ZellijPlugin for State {
-    fn load(&mut self, configuration: BTreeMap<String, String>) {
-        // Parse style configuration
-        if let Some(v) = configuration.get("format") {
-            self.style.format = v.clone();
+#[derive(Clone, Default)]
+pub struct SharedSlotState {
+    pub style: StyleConfig,
+    pub is_selectable: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct SlotFrameState {
+    pub row_targets: Vec<Option<RowTarget>>,
+    pub last_rows: usize,
+}
+
+#[derive(Default)]
+pub struct SharedState {
+    pub clients: BTreeMap<ClientId, State>,
+    pub slots: BTreeMap<SlotId, SharedSlotState>,
+    pub slot_frames: BTreeMap<(SlotId, ClientId), SlotFrameState>,
+    pub permissions_granted: bool,
+    pub pending_events: Vec<(Event, EventContext)>,
+    pub client_seed: State,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn set_selectable_slot_host(slot_id: SlotId, selectable: bool) -> Result<(), String> {
+    set_selectable_slot(slot_id, selectable)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn set_selectable_slot_host(_slot_id: SlotId, _selectable: bool) -> Result<(), String> {
+    Ok(())
+}
+
+impl SharedState {
+    fn target_clients(&self, context: &EventContext) -> Vec<ClientId> {
+        match context.client_id {
+            Some(client_id) => vec![client_id],
+            None => self.clients.keys().copied().collect(),
         }
-        if let Some(v) = configuration.get("format_active") {
-            self.style.format_active = v.clone();
+    }
+
+    fn render_request(&self, context: &EventContext, should_render: bool) -> RenderResponse {
+        if !should_render {
+            RenderResponse::Nothing
+        } else if let Some(client_id) = context.client_id {
+            RenderResponse::Client(client_id)
+        } else {
+            RenderResponse::Slots(self.slots.keys().copied().collect())
         }
-        if let Some(v) = configuration.get("pane_format") {
-            self.style.pane_format = v.clone();
+    }
+
+    fn process_mouse(&mut self, mouse: Mouse, context: EventContext) -> RenderResponse {
+        let Some(client_id) = context.client_id else {
+            return RenderResponse::Nothing;
+        };
+        let Some(slot_id) = context.slot_id else {
+            return RenderResponse::Nothing;
+        };
+        let Some(state) = self.clients.get_mut(&client_id) else {
+            return RenderResponse::Nothing;
+        };
+        if let Some(frame) = self.slot_frames.get(&(slot_id, client_id)) {
+            state.row_targets = frame.row_targets.clone();
+            state.last_rows = frame.last_rows;
         }
-        if let Some(v) = configuration.get("pane_format_active") {
-            self.style.pane_format_active = v.clone();
+        state.update(Event::Mouse(mouse));
+        RenderResponse::Nothing
+    }
+
+    fn process_event(&mut self, event: Event, context: EventContext) -> RenderResponse {
+        if let Event::Mouse(mouse) = event {
+            return self.process_mouse(mouse, context);
         }
-        if let Some(v) = configuration.get("show_panes") {
-            self.style.show_panes = matches!(v.as_str(), "true" | "1" | "yes");
+        if context.client_id.is_none() {
+            self.client_seed.update(event.clone());
         }
-        if let Some(v) = configuration.get("show_plugin_panes") {
-            self.style.show_plugin_panes = matches!(v.as_str(), "true" | "1" | "yes");
+
+        let mut should_render = false;
+        for client_id in self.target_clients(&context) {
+            if let Some(state) = self.clients.get_mut(&client_id) {
+                should_render |= state.update(event.clone());
+            }
         }
-        if let Some(v) = configuration.get("overflow_above") {
-            self.style.overflow_above = v.clone();
+        self.render_request(&context, should_render)
+    }
+
+    fn permissions_were_granted(&mut self) -> RenderResponse {
+        self.permissions_granted = true;
+        self.client_seed.permissions_granted = true;
+        let seed_pending_events = std::mem::take(&mut self.client_seed.pending_events);
+        for event in seed_pending_events {
+            self.client_seed.update(event);
         }
-        if let Some(v) = configuration.get("overflow_below") {
-            self.style.overflow_below = v.clone();
+        for state in self.clients.values_mut() {
+            state.permissions_granted = true;
         }
-        if let Some(v) = configuration.get("indicator_active") {
-            self.style.indicator_active = v.clone();
+
+        let pending_events = std::mem::take(&mut self.pending_events);
+        let mut render = RenderResponse::Nothing;
+        for (event, context) in pending_events {
+            render = render.merge(self.process_event(event, context));
         }
-        if let Some(v) = configuration.get("indicator_fullscreen") {
-            self.style.indicator_fullscreen = v.clone();
+        render
+    }
+
+    fn set_slot_selectable(&mut self, slot_id: SlotId, selectable: bool) {
+        if let Some(slot) = self.slots.get_mut(&slot_id) {
+            slot.is_selectable = selectable;
+            let _ = set_selectable_slot_host(slot_id, selectable);
         }
-        if let Some(v) = configuration.get("indicator_sync") {
-            self.style.indicator_sync = v.clone();
+    }
+
+    fn set_selectable_from_pipe(&mut self, context: EventContext, selectable: bool) {
+        if let Some(slot_id) = context.slot_id {
+            self.set_slot_selectable(slot_id, selectable);
+            return;
         }
-        if let Some(v) = configuration.get("max_name_length")
-            && let Ok(n) = v.parse::<usize>()
-        {
-            self.style.max_name_length = n;
+        let slot_ids: Vec<SlotId> = self.slots.keys().copied().collect();
+        for slot_id in slot_ids {
+            self.set_slot_selectable(slot_id, selectable);
         }
-        if let Some(v) = configuration.get("padding_top")
-            && let Ok(n) = v.parse::<usize>()
-        {
-            self.style.padding_top = n;
+    }
+
+    fn toggle_selectable_from_pipe(&mut self, context: EventContext) {
+        if let Some(slot_id) = context.slot_id {
+            let selectable = self
+                .slots
+                .get(&slot_id)
+                .map(|slot| !slot.is_selectable)
+                .unwrap_or(false);
+            self.set_slot_selectable(slot_id, selectable);
+            return;
         }
-        if let Some(v) = configuration.get("border") {
-            self.style.border = v.clone();
-        } else if let Some(v) = configuration.get("border_char") {
-            self.style.border = v.clone();
+        let selectable = self
+            .slots
+            .values()
+            .next()
+            .map(|slot| !slot.is_selectable)
+            .unwrap_or(false);
+        let slot_ids: Vec<SlotId> = self.slots.keys().copied().collect();
+        for slot_id in slot_ids {
+            self.set_slot_selectable(slot_id, selectable);
         }
-        if let Some(v) = configuration.get("start_index")
-            && let Ok(n) = v.parse::<usize>()
-        {
-            self.style.start_index = n;
+    }
+}
+
+impl ZellijSharedPlugin for SharedState {
+    fn load(&mut self, _configuration: BTreeMap<String, String>) {
+        request_permission(&[
+            PermissionType::ReadApplicationState,
+            PermissionType::ChangeApplicationState,
+        ]);
+
+        subscribe(&[
+            EventType::TabUpdate,
+            EventType::PaneUpdate,
+            EventType::ModeUpdate,
+            EventType::Mouse,
+            EventType::PermissionRequestResult,
+            EventType::SessionUpdate,
+        ]);
+    }
+
+    fn slot_added(&mut self, slot: Slot) {
+        let mut style = StyleConfig::default();
+        apply_style_configuration(&mut style, &slot.configuration);
+        if slot.kind == SlotKind::Pane {
+            set_selectable(false);
         }
-        if let Some(v) = configuration.get("activity_format") {
-            self.style.activity_format = v.clone();
+        self.slots.insert(
+            slot.id,
+            SharedSlotState {
+                style,
+                is_selectable: false,
+            },
+        );
+    }
+
+    fn slot_removed(&mut self, slot_id: SlotId) {
+        self.slots.remove(&slot_id);
+        self.slot_frames.retain(|(slot, _), _| *slot != slot_id);
+    }
+
+    fn client_connected(&mut self, client_id: ClientId) {
+        let mut seed = self
+            .clients
+            .values()
+            .next()
+            .cloned()
+            .unwrap_or_else(|| self.client_seed.clone());
+        seed.permissions_granted = self.permissions_granted;
+        self.clients.entry(client_id).or_insert(seed);
+    }
+
+    fn client_disconnected(&mut self, client_id: ClientId) {
+        if let Some(state) = self.clients.remove(&client_id) {
+            self.client_seed = state;
         }
+        self.slot_frames
+            .retain(|(_, client), _| *client != client_id);
+    }
+
+    fn update(&mut self, event: Event, context: EventContext) -> RenderResponse {
+        if let Event::PermissionRequestResult(status) = event {
+            if status == PermissionStatus::Granted {
+                return self.permissions_were_granted();
+            }
+            return RenderResponse::Nothing;
+        }
+
+        if !self.permissions_granted {
+            self.pending_events.push((event, context));
+            return RenderResponse::Nothing;
+        }
+
+        self.process_event(event, context)
+    }
+
+    fn pipe(&mut self, pipe_message: PipeMessage, context: EventContext) -> RenderResponse {
+        match pipe_message.name.as_str() {
+            "set_selectable" => {
+                match pipe_message.payload.as_deref() {
+                    Some("true") => self.set_selectable_from_pipe(context, true),
+                    Some("false") => self.set_selectable_from_pipe(context, false),
+                    _ => {}
+                }
+                RenderResponse::Nothing
+            }
+            "toggle_selectable" => {
+                self.toggle_selectable_from_pipe(context);
+                RenderResponse::Nothing
+            }
+            "activity" => {
+                let Some(payload) = pipe_message.payload.as_deref() else {
+                    return RenderResponse::Nothing;
+                };
+                let Some((zsession, name, pane_id, activity)) = activity::parse_activity(payload)
+                else {
+                    return RenderResponse::Nothing;
+                };
+                let key = match pane_id {
+                    Some(pid) => activity_key_by_pane_id(&zsession, pid),
+                    None => activity_key_by_name(&zsession, &name),
+                };
+                self.client_seed
+                    .activity
+                    .insert(key.clone(), activity.clone());
+                for state in self.clients.values_mut() {
+                    state.activity.insert(key.clone(), activity.clone());
+                }
+                RenderResponse::All
+            }
+            _ => RenderResponse::Nothing,
+        }
+    }
+
+    fn render(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
+        if !self.permissions_granted {
+            return;
+        }
+        let Some(slot) = self.slots.get(&slot_id).cloned() else {
+            return;
+        };
+        let Some(state) = self.clients.get_mut(&client_id) else {
+            return;
+        };
+        state.style = slot.style.clone();
+        state.permissions_granted = true;
+        if state.tabs.is_empty() {
+            self.slot_frames.remove(&(slot_id, client_id));
+            return;
+        }
+        state.render_vertical(rows, cols);
+        let frame = SlotFrameState {
+            row_targets: std::mem::take(&mut state.row_targets),
+            last_rows: rows,
+        };
+        self.slot_frames.insert((slot_id, client_id), frame);
+    }
+}
+
+impl State {
+    pub fn load(&mut self, configuration: BTreeMap<String, String>) {
+        apply_style_configuration(&mut self.style, &configuration);
 
         request_permission(&[
             PermissionType::ReadApplicationState,
@@ -562,7 +848,7 @@ impl ZellijPlugin for State {
         ]);
     }
 
-    fn update(&mut self, event: Event) -> bool {
+    pub fn update(&mut self, event: Event) -> bool {
         let mut should_render = false;
 
         if let Event::PermissionRequestResult(status) = event {
@@ -647,7 +933,7 @@ impl ZellijPlugin for State {
         should_render
     }
 
-    fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
+    pub fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
         match pipe_message.name.as_str() {
             "set_selectable" => {
                 match pipe_message.payload.as_deref() {
@@ -685,7 +971,7 @@ impl ZellijPlugin for State {
         }
     }
 
-    fn render(&mut self, rows: usize, cols: usize) {
+    pub fn render(&mut self, rows: usize, cols: usize) {
         self.last_rows = rows;
 
         if !self.permissions_granted || self.tabs.is_empty() {
